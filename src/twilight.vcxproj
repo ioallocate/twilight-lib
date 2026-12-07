@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7A1C2E10-3B4D-4F5A-9C11-0A0C0A0A0001}</ProjectGuid>
+    <RootNamespace>twilight</RootNamespace>
+    <Keyword>Win32Proj</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir Condition="'$(Configuration)'=='Debug'">$(SolutionDir)build\debug\</OutDir>
+    <OutDir Condition="'$(Configuration)'=='Release'">$(SolutionDir)build\release\</OutDir>
+    <IntDir Condition="'$(Configuration)'=='Debug'">$(SolutionDir)build\debug\obj\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)'=='Release'">$(SolutionDir)build\release\obj\$(ProjectName)\</IntDir>
+    <TargetName Condition="'$(Configuration)'=='Debug'">twilight_debug</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <WarningLevel>Level4</WarningLevel>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <AdditionalIncludeDirectories>$(ProjectDir);..\dependencies\zydis\src;..\dependencies\zydis\include;..\dependencies\zydis\zycore\include;..\dependencies\blake3\c;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>ZYDIS_STATIC_BUILD;ZYCORE_STATIC_BUILD;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="core\symbols\pdb.cpp" />
+    <ClCompile Include="core\analysis\cfg.cpp" />
+    <ClCompile Include="core\analysis\liveness.cpp" />
+    <ClCompile Include="core\native.cpp" />
+    <ClCompile Include="core\code\decode.cpp" />
+    <ClCompile Include="core\code\encode.cpp" />
+    <ClCompile Include="core\code\zydis_bridge.cpp" />
+    <ClCompile Include="core\disassembler.cpp" />
+    <ClCompile Include="core\emitter.cpp" />
+    <ClCompile Include="core\image.cpp" />
+    <ClCompile Include="core\layout\layout.cpp" />
+    <ClCompile Include="core\model\basic_block.cpp" />
+    <ClCompile Include="core\model\function.cpp" />
+    <ClCompile Include="core\model\instruction.cpp" />
+    <ClCompile Include="core\model\section.cpp" />
+    <ClCompile Include="core\output.cpp" />
+    <ClCompile Include="core\pe\directories.cpp" />
+    <ClCompile Include="core\pe\reader.cpp" />
+    <ClCompile Include="core\pe\tables.cpp" />
+    <ClCompile Include="core\pe\validate.cpp" />
+    <ClCompile Include="core\pe\writer.cpp" />
+    <ClCompile Include="core\unwind\unwind_build.cpp" />
+    <ClCompile Include="core\runtime\api.cpp" />
+    <ClCompile Include="core\runtime\tls.cpp" />
+    <ClCompile Include="hash\crc32.cpp" />
+    <ClCompile Include="hash\fnv1a.cpp" />
+    <ClCompile Include="hash\blake3.cpp" />
+    <ClCompile Include="hash\check.cpp" />
+    <ClCompile Include="..\dependencies\blake3\c\blake3.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)blake3_c_blake3.obj</ObjectFileName><PreprocessorDefinitions>BLAKE3_NO_SSE2;BLAKE3_NO_SSE41;BLAKE3_NO_AVX2;BLAKE3_NO_AVX512;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile Include="..\dependencies\blake3\c\blake3_dispatch.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)blake3_c_dispatch.obj</ObjectFileName><PreprocessorDefinitions>BLAKE3_NO_SSE2;BLAKE3_NO_SSE41;BLAKE3_NO_AVX2;BLAKE3_NO_AVX512;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile Include="..\dependencies\blake3\c\blake3_portable.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)blake3_c_portable.obj</ObjectFileName><PreprocessorDefinitions>BLAKE3_NO_SSE2;BLAKE3_NO_SSE41;BLAKE3_NO_AVX2;BLAKE3_NO_AVX512;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ClCompile Include="core\version.cpp" />
+    <ClCompile Include="utils\file.cpp" />
+    <ClCompile Include="..\dependencies\zydis\src\Decoder.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Decoder.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\DecoderData.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_DecoderData.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Disassembler.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Disassembler.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Encoder.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Encoder.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\EncoderData.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_EncoderData.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Formatter.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Formatter.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\FormatterATT.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_FormatterATT.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\FormatterBase.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_FormatterBase.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\FormatterBuffer.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_FormatterBuffer.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\FormatterIntel.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_FormatterIntel.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\MetaInfo.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_MetaInfo.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Mnemonic.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Mnemonic.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Register.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Register.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Segment.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Segment.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\SharedData.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_SharedData.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\String.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_String.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Utils.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Utils.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\src\Zydis.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zydis_Zydis.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\Allocator.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_Allocator.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\ArgParse.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_ArgParse.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\Bitset.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_Bitset.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\Format.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_Format.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\List.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_List.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\String.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_String.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\Vector.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_Vector.obj</ObjectFileName></ClCompile>
+    <ClCompile Include="..\dependencies\zydis\zycore\src\Zycore.c"><LanguageStandard_C>stdc17</LanguageStandard_C><ObjectFileName>$(IntDir)zycore_Zycore.obj</ObjectFileName></ClCompile>
+    <ClInclude Include="core\symbols\pdb.hpp" />
+    <ClInclude Include="core\analysis\cfg.hpp" />
+    <ClInclude Include="core\analysis\liveness.hpp" />
+    <ClInclude Include="core\native.hpp" />
+    <ClInclude Include="core\code\conditions.hpp" />
+    <ClInclude Include="core\code\decode.hpp" />
+    <ClInclude Include="core\code\encode.hpp" />
+    <ClInclude Include="core\code\fixup_types.hpp" />
+    <ClInclude Include="core\code\insn_info.hpp" />
+    <ClInclude Include="core\code\mnemonic.hpp" />
+    <ClInclude Include="core\code\operand.hpp" />
+    <ClInclude Include="core\code\registers.hpp" />
+    <ClInclude Include="core\code\zydis_bridge.hpp" />
+    <ClInclude Include="core\disassembler.hpp" />
+    <ClInclude Include="core\emitter.hpp" />
+    <ClInclude Include="core\errors.hpp" />
+    <ClInclude Include="core\image.hpp" />
+    <ClInclude Include="core\layout\item.hpp" />
+    <ClInclude Include="core\layout\label.hpp" />
+    <ClInclude Include="core\layout\layout.hpp" />
+    <ClInclude Include="core\layout\types.hpp" />
+    <ClInclude Include="core\model\basic_block.hpp" />
+    <ClInclude Include="core\model\export.hpp" />
+    <ClInclude Include="core\model\function.hpp" />
+    <ClInclude Include="core\model\import.hpp" />
+    <ClInclude Include="core\model\instruction.hpp" />
+    <ClInclude Include="core\model\section.hpp" />
+    <ClInclude Include="core\model\terminator.hpp" />
+    <ClInclude Include="core\output.hpp" />
+    <ClInclude Include="core\pe\directories.hpp" />
+    <ClInclude Include="core\pe\enums.hpp" />
+    <ClInclude Include="core\pe\offsets.hpp" />
+    <ClInclude Include="core\pe\parse_error.hpp" />
+    <ClInclude Include="core\pe\reader.hpp" />
+    <ClInclude Include="core\pe\structs.hpp" />
+    <ClInclude Include="core\pe\tables.hpp" />
+    <ClInclude Include="core\pe\validate.hpp" />
+    <ClInclude Include="core\pe\writer.hpp" />
+    <ClInclude Include="core\twilight.hpp" />
+    <ClInclude Include="core\unwind\frame.hpp" />
+    <ClInclude Include="core\runtime\api.hpp" />
+    <ClInclude Include="core\runtime\api_types.hpp" />
+    <ClInclude Include="core\runtime\feature.hpp" />
+    <ClInclude Include="core\runtime\feature_types.hpp" />
+    <ClInclude Include="core\runtime\peb.hpp" />
+    <ClInclude Include="core\runtime\tls.hpp" />
+    <ClInclude Include="hash\hash.hpp" />
+    <ClInclude Include="hash\check.hpp" />
+    <ClInclude Include="hash\blake3_vectors.inc" />
+    <ClInclude Include="utils\hex.hpp" />
+    <ClInclude Include="core\unwind\unwind_build.hpp" />
+    <ClInclude Include="utils\bytes.hpp" />
+    <ClInclude Include="utils\endian.hpp" />
+    <ClInclude Include="utils\file.hpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,0 +1,207 @@
+#include "core/disassembler.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <set>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/analysis/cfg.hpp"
+#include "core/errors.hpp"
+#include "core/pe/directories.hpp"
+#include "core/pe/reader.hpp"
+#include "core/pe/tables.hpp"
+#include "core/pe/validate.hpp"
+#include "core/symbols/pdb.hpp"
+#include "utils/file.hpp"
+#include "utils/pattern.hpp"
+
+namespace twilight {
+
+namespace {
+
+constexpr std::uint32_t image_scn_mem_read = 0x40000000;
+constexpr std::uint32_t image_scn_mem_write = 0x80000000;
+constexpr std::uint32_t image_scn_mem_execute = 0x20000000;
+
+section_flags_t map_section_flags(std::uint32_t characteristics) {
+    section_flags_t flags{};
+    if ((characteristics & image_scn_mem_read) != 0)
+        flags = flags | section_flags_t::read;
+    if ((characteristics & image_scn_mem_write) != 0)
+        flags = flags | section_flags_t::write;
+    if ((characteristics & image_scn_mem_execute) != 0)
+        flags = flags | section_flags_t::execute;
+    return flags;
+}
+
+std::string section_name(const pe::section_header_t& sh) {
+    std::string name;
+    for (char c : sh.name) {
+        if (c == 0)
+            break;
+        name.push_back(c);
+    }
+    return name;
+}
+
+std::string hex8(std::uint32_t value) {
+    static constexpr char digits[] = "0123456789ABCDEF";
+    std::string out;
+    for (int shift = 28; shift >= 0; shift -= 4)
+        out.push_back(digits[(value >> shift) & 0xF]);
+    return out;
+}
+
+std::unique_ptr<image_t> build_image(std::vector<std::uint8_t> file) {
+    const pe::file_t headers = pe::read_headers(file);
+    pe::validate_file(headers, file.size());
+    auto image = std::make_unique<image_t>(headers, file);
+
+    for (const pe::section_header_t& sh : headers.sections) {
+        const std::uint64_t mapped = std::max<std::uint64_t>(sh.virtual_size, sh.size_of_raw_data);
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(mapped), 0);
+        const std::size_t raw_size = std::min<std::size_t>(sh.size_of_raw_data, bytes.size());
+        if (raw_size != 0)
+            std::copy_n(file.begin() + static_cast<std::ptrdiff_t>(sh.pointer_to_raw_data), raw_size, bytes.begin());
+        image->handle_load_section(section_name(sh), headers.optional.image_base + sh.virtual_address,
+                                   std::move(bytes), map_section_flags(sh.characteristics));
+    }
+
+    const std::vector<pe::export_entry_t> exports = pe::read_exports(headers, file);
+    std::map<std::uint32_t, std::string> names;
+    for (const pe::export_entry_t& e : exports) {
+        image->handle_add_export(export_t(e.name, e.ordinal, headers.optional.image_base + e.rva));
+        names.emplace(e.rva, e.name);
+    }
+
+    for (const pe::import_entry_t& i : pe::read_imports(headers, file))
+        image->handle_add_import(import_t(i.module, i.name, i.ordinal, i.by_ordinal,
+                                          headers.optional.image_base + i.iat_rva));
+
+    std::vector<pe::runtime_function_t> runtime = pe::read_runtime_functions(headers, file);
+    std::sort(runtime.begin(), runtime.end(),
+              [](const pe::runtime_function_t& a, const pe::runtime_function_t& b) {
+                  return a.begin_address < b.begin_address;
+              });
+    for (const pe::runtime_function_t& rf : runtime) {
+        const auto named = names.find(rf.begin_address);
+        std::string name = named != names.end() ? named->second : "sub_" + hex8(rf.begin_address);
+        function_t* fn = image->handle_load_function(headers.optional.image_base + rf.begin_address,
+                                                     static_cast<std::uint64_t>(rf.end_address) - rf.begin_address,
+                                                     std::move(name));
+        const auto unwind = pe::rva_to_offset(headers, rf.unwind_info_address);
+        if (unwind && *unwind < file.size() && (file[*unwind] >> 3) != 0)
+            fn->handle_mark_exception_handler();
+    }
+
+    for (function_t* fn : image->handle_functions())
+        analysis::build_blocks(*image, *fn);
+
+    return image;
+}
+
+}
+
+std::unique_ptr<image_t> disassemble(const std::filesystem::path& path) {
+    return build_image(utils::read_file(path));
+}
+
+namespace {
+
+void place_markers(image_t& image, const std::filesystem::path& path, const load_options_t& options) {
+    struct compiled_t {
+        std::string name;
+        utils::byte_pattern_t pattern;
+    };
+    std::vector<compiled_t> compiled;
+    for (const marker_pattern_t& m : options.markers) {
+        if (m.name.empty())
+            throw error_t("a marker has no name");
+        try {
+            compiled.push_back(compiled_t{m.name, utils::byte_pattern_t::parse(m.pattern)});
+        } catch (const std::invalid_argument& e) {
+            throw error_t("marker " + m.name + ": " + e.what());
+        }
+    }
+
+    std::unique_ptr<symbols::pdb_t> pdb;
+    std::set<std::string> placed;
+    std::set<std::string> outside_without_pdb;
+
+    for (section_t* section : image.handle_sections()) {
+        if ((static_cast<std::uint32_t>(section->handle_flags()) & static_cast<std::uint32_t>(section_flags_t::execute)) == 0)
+            continue;
+        const auto bytes = section->handle_bytes();
+        for (const compiled_t& c : compiled) {
+            for (std::size_t i = 0; i < bytes.size(); ++i) {
+                if (!c.pattern.matches_at(bytes, i))
+                    continue;
+                const std::uint64_t va = section->handle_addr() + i;
+
+                function_t* fn = nullptr;
+                for (function_t* listed : image.handle_functions())
+                    if (listed->handle_addr() <= va && va < listed->handle_addr() + listed->handle_size())
+                        fn = listed;
+                if (fn == nullptr) {
+                    if (!pdb)
+                        pdb = std::make_unique<symbols::pdb_t>(path, options.pdb, image.handle_image_base());
+                    if (!pdb->loaded()) {
+                        outside_without_pdb.insert(c.name);
+                        continue;
+                    }
+                    const auto sym = pdb->find_at(va);
+                    if (!sym || sym->size == 0 || va < sym->addr || va >= sym->addr + sym->size)
+                        continue;
+                    fn = image.handle_load_function(sym->addr, sym->size, sym->name);
+                    analysis::build_blocks(image, *fn);
+                }
+
+                const auto insns = fn->handle_instructions();
+                std::size_t first = insns.size();
+                for (std::size_t k = 0; k < insns.size(); ++k)
+                    if (insns[k]->handle_addr() == va)
+                        first = k;
+                if (first == insns.size())
+                    continue;
+
+                const std::uint64_t end = va + c.pattern.size();
+                std::uint64_t covered = va;
+                for (std::size_t k = first; k < insns.size() && covered < end; ++k)
+                    covered = insns[k]->handle_addr() + insns[k]->handle_length();
+                if (covered < end)
+                    continue;
+
+                image.handle_add_marker_site(marker_site_t{c.name, fn, va, covered - va});
+                placed.insert(c.name);
+            }
+        }
+    }
+
+    for (const compiled_t& c : compiled) {
+        if (placed.find(c.name) != placed.end())
+            continue;
+        if (outside_without_pdb.find(c.name) != outside_without_pdb.end())
+            throw error_t("marker " + c.name + " matches code with no unwind data, and no PDB gives its bounds");
+        throw error_t("marker " + c.name + " is registered, but no function in the image matches it");
+    }
+}
+
+}
+std::unique_ptr<image_t> disassemble(const std::filesystem::path& path, const load_options_t& options) {
+    std::unique_ptr<image_t> image = build_image(utils::read_file(path));
+    if (!options.markers.empty())
+        place_markers(*image, path, options);
+    return image;
+}
+
+std::unique_ptr<image_t> disassemble(std::span<const std::uint8_t> bytes) {
+    return build_image(std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
+}
+
+}
