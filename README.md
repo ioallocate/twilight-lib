@@ -24,9 +24,7 @@ look at the ideas of what this library can be used for! ->
 Its really simple!
 
 ```
-
 const auto image = twilight::disassemble(input bytes/path);
-
 ```
 
 You start by calling this function, it will return a smart pointer.
@@ -39,9 +37,7 @@ to now work on the given file, you should read trough the libraries current api 
 Once your program is done with the passed in file you can export it by:
 
 ```
-
 image->handle_save(std::filesystem::path(output path));
-
 ```
 
 reference the new pe's name directly in the export path.
