@@ -25,7 +25,7 @@ Its really simple!
 
 ```
 
-const auto image = twilight::disassemble(*(in) pe*);
+const auto image = twilight::disassemble(input bytes/path);
 
 ```
 
@@ -40,7 +40,7 @@ Once your program is done with the passed in file you can export it by:
 
 ```
 
-image->handle_save(std::filesystem::path(*(out path) pe*;
+image->handle_save(std::filesystem::path(output path));
 
 ```
 
