@@ -3,7 +3,6 @@ A C++ library for reading, changing and writing x64 Windows PE files. It removes
 
 ## Exclamation-mark
 
-* Work in progress. Not audited or certified. Do not use it for production or security-critical work.
 * x64 Windows PE files only, built with MSVC (Visual Studio 2026 Insiders, v145 toolset, C++ latest).
 * Networking is on the todo list.
 * The hash checks and the native runner execute emitted code in the calling process. Run them only on code you trust.
