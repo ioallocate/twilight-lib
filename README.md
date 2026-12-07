@@ -39,18 +39,6 @@ You register a name and a byte pattern (hex bytes, `??` for any byte) in `load_o
 
 Saving writes a temporary file and renames it over the target, so a failed save leaves the original intact. The hashes are CRC32, FNV-1a and BLAKE3.
 
-### Building
-
-From a Developer PowerShell for Visual Studio, in the repository root:
-
-```powershell
-msbuild twilight.sln /p:Configuration=Release /p:Platform=x64
-```
-
-Use `/p:Configuration=Debug` for the Debug build. The outputs go to `build/release` and `build/debug`.
-
-Zydis and BLAKE3 are compiled into the library. You link `twilight.lib` (Release) or `twilight_debug.lib` (Debug) yourself, from your project folder or your `LIB` path. Put `src` on your include path and include `core/twilight.hpp`.
-
 ## Plus-Sign
 
 Pull requests are open. The use of AI tools is encouraged and supported.
