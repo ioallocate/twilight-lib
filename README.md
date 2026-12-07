@@ -4,7 +4,7 @@ A C++ library for reading, changing and writing x64 Windows PE files. It removes
 look at the ideas of what this library can be used for! ->
 
 
-[a small writeup](idea/small_vm.md)
+[a small writeup](ideas/small_vm.md)
 
 
 ## Exclamation-mark
