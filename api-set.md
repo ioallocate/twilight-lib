@@ -1973,6 +1973,15 @@ const twilight::operand_t args[] = {twilight::operand_t(std::int64_t(0))};
 e->handle_call_api(twilight::api_t::exit_process, args);
 ```
 
+#### `handle_call_address`
+```cpp
+void handle_call_address(reg_t target, std::span<const operand_t> args = {});
+```
+Calls the address held in `target`. The arguments go to `rcx`, `rdx`, `r8` and `r9` in order, with the same rules as `handle_call_api`: at most four, and no argument may read a register that an earlier one overwrote. `target` can be any register except `rsp`, `rbp` and the argument registers. The stack is aligned and `rbp` is preserved. The result is in `rax`. Throws `error_t` if the target or the arguments break these rules, before any code is emitted.
+```cpp
+const twilight::operand_t args[] = {twilight::operand_t(std::int64_t(40)), twilight::operand_t(std::int64_t(2))};
+e->handle_call_address(twilight::reg_t::r10, args);
+```
 #### `handle_api_addr`
 ```cpp
 operand_t handle_api_addr(api_t api) const;

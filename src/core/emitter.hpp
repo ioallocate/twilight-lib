@@ -81,6 +81,7 @@ public:
     void handle_call_function(function_t* fn);
     void handle_call_feature(feature_t slot);
     void handle_call_api(api_t api, std::span<const operand_t> args = {});
+    void handle_call_address(reg_t target, std::span<const operand_t> args = {});
     operand_t handle_api_addr(api_t api) const;
 
     void handle_emit_encoded(instruction_t* insn);
@@ -88,6 +89,7 @@ public:
 
 private:
     void insert(item_t* item);
+    void load_arguments(std::span<const operand_t> args);
     void emit(mnemonic_t mnemonic, std::vector<operand_t> operands);
     void emit_branch(branch_kind_t kind, condition_t condition, target_t target, branch_size_t size);
 

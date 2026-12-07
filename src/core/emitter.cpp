@@ -296,17 +296,21 @@ void emitter_t::handle_call_feature(feature_t slot) {
     handle_call_function(image_->handle_feature_routine(slot));
 }
 
-void emitter_t::handle_call_api(api_t api, std::span<const operand_t> args) {
+void emitter_t::load_arguments(std::span<const operand_t> args) {
     if (args.size() > std::size(api_argument_regs))
-        throw error_t("an API call takes at most four register arguments");
+        throw error_t("a call takes at most four register arguments");
     std::vector<reg_t> written;
     for (std::size_t i = 0; i < args.size(); ++i) {
         for (reg_t w : written)
             if (reads_register(args[i], w))
-                throw error_t("an API argument reads a register that an earlier argument has overwritten");
+                throw error_t("a call argument reads a register that an earlier argument has overwritten");
         handle_mov(operand_t(api_argument_regs[i]), args[i]);
         written.push_back(api_argument_regs[i]);
     }
+}
+
+void emitter_t::handle_call_api(api_t api, std::span<const operand_t> args) {
+    load_arguments(args);
     handle_push(operand_t(reg_t::rbp));
     handle_mov(operand_t(reg_t::rbp), operand_t(reg_t::rsp));
     handle_and(operand_t(reg_t::rsp), operand_t(-16));
@@ -317,6 +321,21 @@ void emitter_t::handle_call_api(api_t api, std::span<const operand_t> args) {
     handle_pop(operand_t(reg_t::rbp));
 }
 
+void emitter_t::handle_call_address(reg_t target, std::span<const operand_t> args) {
+    if (target == reg_t::rsp || target == reg_t::rbp)
+        throw error_t("a call target cannot be rsp or rbp");
+    for (reg_t arg : api_argument_regs)
+        if (target == arg)
+            throw error_t("a call target cannot be an argument register");
+    load_arguments(args);
+    handle_push(operand_t(reg_t::rbp));
+    handle_mov(operand_t(reg_t::rbp), operand_t(reg_t::rsp));
+    handle_and(operand_t(reg_t::rsp), operand_t(-16));
+    handle_sub(operand_t(reg_t::rsp), operand_t(32));
+    emit(mnemonic_t::call, {operand_t(target)});
+    handle_mov(operand_t(reg_t::rsp), operand_t(reg_t::rbp));
+    handle_pop(operand_t(reg_t::rbp));
+}
 operand_t emitter_t::handle_api_addr(api_t api) const {
     operand_t op{};
     op.type = operand_type_t::imm;
