@@ -23,7 +23,11 @@ look at the ideas of what this library can be used for! ->
 
 Its really simple!
 
+```
+
 const auto image = twilight::disassemble(*(in) pe*);
+
+```
 
 You start by calling this function, it will return a smart pointer.
 This function takes a path aswell as bytes of a pe.
@@ -34,7 +38,11 @@ to now work on the given file, you should read trough the libraries current api 
 
 Once your program is done with the passed in file you can export it by:
 
+```
+
 image->handle_save(std::filesystem::path(*(out path) pe*;
+
+```
 
 reference the new pe's name directly in the export path.
 
