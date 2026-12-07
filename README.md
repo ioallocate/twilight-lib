@@ -1,6 +1,12 @@
 # twilight-lib
 A C++ library for reading, changing and writing x64 Windows PE files. It removes the boilerplate of bin2bin packers and obfuscators.
 
+look at the ideas of what this library can be used for! ->
+
+
+[a small writeup](idea/small_vm.md)
+
+
 ## Exclamation-mark
 
 * x64 Windows PE files only, built with MSVC (Visual Studio 2026 Insiders, v145 toolset, C++ latest).
