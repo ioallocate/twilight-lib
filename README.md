@@ -19,6 +19,32 @@ This library has been writing by claude.
 
 ## Question-mark
 
+### Features
+
+- PE reader and writer with validation, and atomic save
+- Function discovery from `.pdata`, decoding and basic blocks
+- Instruction handles with generation checks
+- Emitter with labels, branch relaxation and layout
+- New sections and new functions
+- Whole-function replacement
+- TLS callbacks
+- Runtime feature slots and an API table through the import table
+- Liveness: dead registers, live flags and scratch registers
+- Unwind data for declared frames
+- Byte-pattern markers
+- Hashes: CRC32, FNV-1a and BLAKE3
+- Native runner for emitted code
+
+### Possibilities
+
+These are not included in the library. The library provides the hooks to build them.
+
+- Section encryption: encrypt section bytes with `handle_set_bytes`, and emit a decryptor as a TLS callback.
+- Page encryption: decrypt pages at run time, changing their protection with `handle_call_api(api_t::virtual_protect, ...)`.
+- Full VM protection: a lifter, bytecode and an interpreter, placed in new sections and functions.
+- Decoys: emitted fake functions and dead branches, placed where liveness says it is safe.
+- MBA, junk code and opaque predicates: rewritten instructions and inserted code, placed with `handle_dead_registers` and `handle_flags_live`.
+- Anti-debug and anti-tamper checks, emitted as TLS callbacks or inside replaced functions.
 ### Reading and discovery
 
 Functions come from the exception directory (`.pdata`). Each function's code is decoded with Zydis and split into basic blocks. Control flow the library cannot resolve is recorded rather than guessed.
