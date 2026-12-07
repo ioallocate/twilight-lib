@@ -1,66 +1,117 @@
-twilight-lib
+# twilight-lib
+A C++ library for reading, changing and writing x64 Windows PE files. Twilight speeds up and makes the process of creating bin2bin packers and obfuscators way easier, because the boilerplate is already written: PE parsing, disassembly, code emission, sections, functions and saving.
 
-* A C++ library for reading, changing and writing x64 Windows PE files. It removes the boilerplate of a bin2bin protector (PE parsing, disassembly, code emission, sections, functions, saving), so you get a working protector much faster.
+## Exclamation-mark
 
-Exclamation-mark
+This library is a work in progress. It is not finished, audited or certified, so do not use it for production or security-critical work.
 
-* Work in progress. Not audited or certified. Do not use it for production or security-critical work.
-* Windows x64 PE files only, built with MSVC (Visual Studio 2026 Insiders, v145 toolset, C++ latest).
-* Linking: you link the library yourself. Put twilight.lib (Release) or twilight_debug.lib (Debug) in your project folder or on your LIB path.
-* The hash checks and native runner execute emitted machine code in the calling process. Only run them on code you trust.
-* A leaf function (no unwind data) is found only through its PDB, which must sit next to the executable under the name the executable records.
-* Control Flow Guard binaries are refused on save.
-* Todo: networking.
+It works on x64 Windows PE files only. It is built with MSVC (Visual Studio 2026 Insiders, v145 toolset, C++ latest). Networking is on the todo list.
 
-Question-mark
+The hash checks and the native runner execute emitted machine code in the calling process. Only run them on code you trust.
 
-* Finds functions from the exception directory (.pdata), decodes them with Zydis and splits them into basic blocks.
-* Edits go through handles. A stale handle throws instead of editing the wrong code.
-* New code goes through the emitter: labels, branch relaxation, layout, sections, function replacement and TLS callbacks.
-* Liveness analysis reports dead registers, live flags and scratch registers, so injected code can avoid clobbering state.
-* Saving writes a temporary file and renames it over the target, so a failed save leaves the original intact.
-* Byte patterns: register a name and a pattern (hex bytes, ?? for any byte). The library reports each match that starts an instruction.
-* Hashes: CRC32, FNV-1a and BLAKE3.
-* Build: msbuild twilight.sln /p:Configuration=Release /p:Platform=x64 (or Debug). Outputs go to build/release and build/debug, headers to build/include.
+A leaf function (one with no unwind data) can only be found through its PDB. The PDB must sit next to the executable, under the name the executable records.
 
-Tilde-mark
+Control Flow Guard binaries are refused on save.
 
-* Code virtualizers and obfuscators that lift marked functions to custom bytecode.
-* Anti-tamper checks that hash code at run time.
+Use this only on software you own or are authorized to test. There is no warranty, so check the output before you rely on it.
 
-Dot
+This library has been writing by claude.
 
-* Use this only on software you own or are authorized to test.
-* No warranty. Check the output before you rely on it.
-* Pull requests are open. The use of AI tools is encouraged and supported.
+## Question-mark
 
-At
+### Reading and discovery
 
-* @ioallocate: author.
-* @pity and @crim: thank you for your help.
+Functions come from the exception directory (`.pdata`). Each function's code is decoded with Zydis and split into basic blocks. Control flow the library cannot resolve is recorded rather than guessed.
 
-Add
+### Editing
 
-* Zydis (MIT): https://github.com/zyantific/zydis
-* BLAKE3 (CC0 1.0 or Apache 2.0 with the LLVM exception): https://github.com/BLAKE3-team/BLAKE3
-* DbgHelp (Windows), loaded at runtime.
+Edits go through handles. Each handle records the generation it was made in, so a stale handle throws instead of editing the wrong code. New code goes through the emitter, which handles labels, branch relaxation and layout. Sections, whole-function replacement and TLS callbacks are supported.
 
-Plus-Sign
+### Analysis
 
-Instructions
-* Add the mnemonic to src/core/code/mnemonic.hpp and a handle_ method in src/core/emitter.hpp and src/core/emitter.cpp.
-* Check that the emitted bytes decode back to the same mnemonic and operands.
+Liveness analysis reports dead registers, live flags and scratch registers at any point, so injected code can avoid clobbering state.
 
-Hashes
-* Add the implementation in src/hash/ and register it in hash_kind_t and src/hash/hash.hpp.
-* Check that the host and emitted halves agree on test vectors.
+### Markers
 
-PE format
-* Add the field to src/core/pe/structs.hpp and src/core/pe/offsets.hpp, then read it in reader.cpp, write it in writer.cpp and check it in validate.cpp.
-* Check that an unedited file round-trips byte-identical.
+You register a name and a byte pattern (hex bytes, `??` for any byte) in `load_options_t::markers`. The library reports every match that starts an instruction, widened to whole instructions. It has no marker scheme of its own.
 
-* This library has been writing by claude.
+### Saving and hashing
 
-Markers
-* The pattern syntax is in src/utils/pattern.hpp.
-* Give each marker unique bytes in your own code, and register its pattern in load_options_t::markers.
+Saving writes a temporary file and renames it over the target, so a failed save leaves the original intact. The hashes are CRC32, FNV-1a and BLAKE3.
+
+### Building
+
+From a Developer PowerShell for Visual Studio, in the repository root:
+
+```powershell
+msbuild twilight.sln /p:Configuration=Release /p:Platform=x64
+```
+
+Use `/p:Configuration=Debug` for the Debug build. The outputs go to `build/release` and `build/debug`.
+
+Zydis and BLAKE3 are compiled into the library. You link `twilight.lib` (Release) or `twilight_debug.lib` (Debug) yourself, from your project folder or your `LIB` path. Put `src` on your include path and include `core/twilight.hpp`.
+
+## Plus-Sign
+
+Pull requests are open. The use of AI tools is encouraged and supported.
+
+### Instructions
+
+#### Mnemonic
+
+Add the mnemonic to `src/core/code/mnemonic.hpp`.
+
+#### Emitter
+
+Add a `handle_` method in `src/core/emitter.hpp` and implement it in `src/core/emitter.cpp`, following the existing methods. If decoding or encoding needs special handling, change `src/core/code/decode.cpp` or `src/core/code/encode.cpp`.
+
+#### Check
+
+Check that the emitted bytes decode back to the same mnemonic and operands.
+
+### Hashes
+
+#### Implementation
+
+Add the implementation in `src/hash/`, and register its kind in `hash_kind_t` in `src/hash/hash.hpp`.
+
+#### Verification
+
+Check that the host and emitted halves agree on test vectors.
+
+### PE format
+
+#### Fields
+
+Add the field to `src/core/pe/structs.hpp` and its offset to `src/core/pe/offsets.hpp`. Then read it in `reader.cpp`, write it in `writer.cpp` and check it in `validate.cpp`, all in `src/core/pe/`.
+
+#### Round trip
+
+Check that an unedited file round-trips byte-identical.
+
+### Markers
+
+#### Pattern syntax
+
+The syntax is in `src/utils/pattern.hpp`.
+
+#### Your scheme
+
+Give each marker unique bytes in your own code, then register its pattern in `load_options_t::markers`.
+
+## Add
+
+### Library
+
+- [Zydis](https://github.com/zyantific/zydis), MIT: instruction decoding and encoding.
+- [BLAKE3](https://github.com/BLAKE3-team/BLAKE3), CC0 1.0 or Apache 2.0 with the LLVM exception: hashing.
+- DbgHelp, a Windows component that is loaded at runtime for PDB symbols.
+
+### Development
+
+- [Visual Studio](https://visualstudio.microsoft.com/downloads/), with the C++ toolset (v145) and MSBuild.
+- [PowerShell](https://learn.microsoft.com/powershell/), for scripts.
+
+## At
+
+I'm crediting @pity and @crim for their help. @ioallocate is the author.
