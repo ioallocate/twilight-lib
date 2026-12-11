@@ -61,6 +61,7 @@
     <ClCompile Include="core\output.cpp" />
     <ClCompile Include="core\pe\directories.cpp" />
     <ClCompile Include="core\pe\reader.cpp" />
+    <ClCompile Include="core\pe\resources.cpp" />
     <ClCompile Include="core\pe\tables.cpp" />
     <ClCompile Include="core\pe\validate.cpp" />
     <ClCompile Include="core\pe\writer.cpp" />
@@ -128,6 +129,7 @@
     <ClInclude Include="core\model\function.hpp" />
     <ClInclude Include="core\model\import.hpp" />
     <ClInclude Include="core\model\instruction.hpp" />
+    <ClInclude Include="core\model\resource.hpp" />
     <ClInclude Include="core\model\section.hpp" />
     <ClInclude Include="core\model\terminator.hpp" />
     <ClInclude Include="core\output.hpp" />
@@ -136,6 +138,7 @@
     <ClInclude Include="core\pe\offsets.hpp" />
     <ClInclude Include="core\pe\parse_error.hpp" />
     <ClInclude Include="core\pe\reader.hpp" />
+    <ClInclude Include="core\pe\resources.hpp" />
     <ClInclude Include="core\pe\structs.hpp" />
     <ClInclude Include="core\pe\tables.hpp" />
     <ClInclude Include="core\pe\validate.hpp" />

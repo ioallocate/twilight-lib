@@ -18,6 +18,7 @@
 #include "core/model/export.hpp"
 #include "core/model/function.hpp"
 #include "core/model/import.hpp"
+#include "core/model/resource.hpp"
 #include "core/model/section.hpp"
 #include "core/pe/directories.hpp"
 #include "core/pe/enums.hpp"
@@ -66,6 +67,14 @@ public:
     std::vector<import_t*> handle_imports() const;
     std::vector<export_t*> handle_exports() const;
     std::span<const std::uint8_t> handle_readable(std::uint64_t addr) const;
+    const std::vector<resource_t>& handle_resources();
+    const resource_t* handle_find_resource(const resource_id_t& type, const resource_id_t& name,
+                                           std::optional<std::uint16_t> language = std::nullopt);
+    void handle_set_resource(const resource_id_t& type, const resource_id_t& name, std::span<const std::uint8_t> data,
+                             std::uint16_t language = 0, std::uint32_t code_page = 0);
+    bool handle_remove_resource(const resource_id_t& type, const resource_id_t& name,
+                                std::optional<std::uint16_t> language = std::nullopt);
+    const std::vector<resource_t>* handle_resource_changes() const noexcept;
 
     section_t* handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes, section_flags_t flags);
     function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);
@@ -89,6 +98,7 @@ public:
     label_t* handle_new_label();
 
 private:
+    std::vector<resource_t>& resource_items();
     pe::file_t headers_;
     std::vector<std::uint8_t> file_;
     std::size_t original_sections_ = 0;
@@ -101,6 +111,8 @@ private:
     std::vector<feature_slot_t> features_;
     std::vector<function_t*> tls_callbacks_;
     std::vector<marker_site_t> marker_sites_;
+    std::optional<std::vector<resource_t>> resources_;
+    bool resources_changed_ = false;
 };
 
 }

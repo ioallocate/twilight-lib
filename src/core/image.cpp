@@ -8,6 +8,7 @@
 #include "core/errors.hpp"
 #include "core/output.hpp"
 #include "core/pe/offsets.hpp"
+#include "core/pe/resources.hpp"
 #include "utils/endian.hpp"
 #include "utils/bytes.hpp"
 #include "utils/file.hpp"
@@ -140,6 +141,65 @@ std::span<const std::uint8_t> image_t::handle_readable(std::uint64_t addr) const
         throw error_t("address is not mapped by any section");
     const auto bytes = s->handle_bytes();
     return bytes.subspan(static_cast<std::size_t>(addr - s->handle_addr()));
+}
+
+std::vector<resource_t>& image_t::resource_items() {
+    if (!resources_)
+        resources_ = pe::read_resources(headers_, file_);
+    return *resources_;
+}
+
+const std::vector<resource_t>& image_t::handle_resources() {
+    return resource_items();
+}
+
+const resource_t* image_t::handle_find_resource(const resource_id_t& type, const resource_id_t& name,
+                                                std::optional<std::uint16_t> language) {
+    for (const resource_t& item : resource_items()) {
+        if (compare_resource_ids(item.type, type) != 0 || compare_resource_ids(item.name, name) != 0)
+            continue;
+        if (!language || item.language == *language)
+            return &item;
+    }
+    return nullptr;
+}
+
+void image_t::handle_set_resource(const resource_id_t& type, const resource_id_t& name,
+                                  std::span<const std::uint8_t> data, std::uint16_t language,
+                                  std::uint32_t code_page) {
+    std::vector<resource_t>& items = resource_items();
+    resource_t* target = nullptr;
+    for (resource_t& item : items) {
+        if (compare_resource_ids(item.type, type) == 0 && compare_resource_ids(item.name, name) == 0 &&
+            item.language == language) {
+            target = &item;
+            break;
+        }
+    }
+    if (target == nullptr) {
+        items.push_back(resource_t{type, name, language, code_page, {}});
+        target = &items.back();
+    }
+    target->code_page = code_page;
+    target->data.assign(data.begin(), data.end());
+    resources_changed_ = true;
+}
+
+bool image_t::handle_remove_resource(const resource_id_t& type, const resource_id_t& name,
+                                     std::optional<std::uint16_t> language) {
+    std::vector<resource_t>& items = resource_items();
+    const std::size_t removed = std::erase_if(items, [&](const resource_t& item) {
+        return compare_resource_ids(item.type, type) == 0 && compare_resource_ids(item.name, name) == 0 &&
+               (!language || item.language == *language);
+    });
+    if (removed == 0)
+        return false;
+    resources_changed_ = true;
+    return true;
+}
+
+const std::vector<resource_t>* image_t::handle_resource_changes() const noexcept {
+    return resources_changed_ ? &*resources_ : nullptr;
 }
 
 section_t* image_t::handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes,

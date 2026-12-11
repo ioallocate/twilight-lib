@@ -19,6 +19,7 @@
 #include "core/model/function.hpp"
 #include "core/pe/directories.hpp"
 #include "core/pe/offsets.hpp"
+#include "core/pe/resources.hpp"
 #include "core/pe/structs.hpp"
 #include "core/pe/tables.hpp"
 #include "core/pe/writer.hpp"
@@ -47,6 +48,7 @@ constexpr std::size_t security_directory = static_cast<std::size_t>(pe::director
 constexpr std::size_t debug_directory = static_cast<std::size_t>(pe::directory_type_t::debug);
 constexpr std::size_t exception_directory = static_cast<std::size_t>(pe::directory_type_t::exception);
 constexpr std::size_t tls_directory = static_cast<std::size_t>(pe::directory_type_t::tls);
+constexpr std::size_t resource_directory = static_cast<std::size_t>(pe::directory_type_t::resources);
 
 struct patch_t {
     std::uint64_t rva;
@@ -293,6 +295,14 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
         tls_rva = code_rva;
         code_rva = align_up(code_rva + tls_block_size(count), section_alignment);
     }
+    const std::vector<resource_t>* resource_changes = image.handle_resource_changes();
+    std::uint64_t res_rva = 0;
+    std::vector<std::uint8_t> res_bytes;
+    if (resource_changes != nullptr && !resource_changes->empty()) {
+        res_rva = code_rva;
+        res_bytes = pe::write_resources(*resource_changes, static_cast<std::uint32_t>(res_rva));
+        code_rva = align_up(code_rva + res_bytes.size(), section_alignment);
+    }
     std::unique_ptr<layout_t> lay;
     if (!placed.empty())
         lay = std::make_unique<layout_t>(placed, base + code_rva);
@@ -383,6 +393,8 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
 
     if (tls_block)
         added.push_back({".twtls", scn_initialized_data | scn_read | scn_write, tls_rva, tls_block->bytes});
+    if (!res_bytes.empty())
+        added.push_back({".twrsrc", scn_initialized_data | scn_read, res_rva, res_bytes});
 
     std::uint64_t reloc_rva = 0;
     std::uint64_t exception_rva = 0;
@@ -460,6 +472,12 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
         pe::data_directory_t& d = f.directories[exception_directory];
         d.virtual_address = static_cast<std::uint32_t>(exception_rva);
         d.size = static_cast<std::uint32_t>(exception_size);
+    }
+
+    if (resource_changes != nullptr) {
+        pe::data_directory_t& d = f.directories[resource_directory];
+        d.virtual_address = res_bytes.empty() ? std::uint32_t{0} : static_cast<std::uint32_t>(res_rva);
+        d.size = static_cast<std::uint32_t>(res_bytes.size());
     }
 
     pe::write_headers_in_place(f, out);
