@@ -54,6 +54,7 @@ thats it!.
 * Runtime feature slots and an API table through the import table
 * Liveness: dead registers, live flags and scratch registers
 * Unwind data for declared frames
+* Resources: read, set, find and remove, written as a new section on save
 * Byte-pattern markers
 * Hashes: CRC32, FNV-1a and BLAKE3
 * Native runner for emitted code

@@ -450,6 +450,119 @@ Creates a label owned by the image. Labels are used to mark branch targets while
 ```cpp
 auto* loop = image->handle_new_label();
 ```
+### `resource_type_t`
+```cpp
+enum class resource_type_t : std::uint16_t {
+    cursor = 1, bitmap = 2, icon = 3, menu = 4, dialog = 5, string = 6,
+    font_directory = 7, font = 8, accelerator = 9, raw_data = 10, message_table = 11,
+    group_cursor = 12, group_icon = 14, version = 16, dialog_include = 17,
+    plug_and_play = 19, vxd = 20, animated_cursor = 21, animated_icon = 22,
+    html = 23, manifest = 24,
+};
+```
+The standard resource types, with the IDs of the PE format. Declared in `model/resource.hpp`.
+```cpp
+const auto manifest = twilight::resource_type_t::manifest;
+```
+
+### `resource_id_t`
+```cpp
+class resource_id_t;
+```
+A resource type, name or language: either a numeric ID or a name. It converts implicitly from an integer, from `resource_type_t`, from a `const wchar_t*` and from a `std::wstring`. Names are stored in upper case, because the Windows loader looks names up in upper case, so `L"Zed"` reads back as `"ZED"`. An empty name throws `error_t`.
+```cpp
+const twilight::resource_id_t by_id(24);
+const twilight::resource_id_t by_name(L"CONFIG");
+```
+
+#### `is_named`, `id`, `name`
+```cpp
+bool is_named() const noexcept;
+std::uint16_t id() const noexcept;
+const std::wstring& name() const noexcept;
+```
+`is_named` is true for a name. `id` returns the numeric ID, which is zero for a name. `name` returns the upper-case name, which is empty for an ID.
+```cpp
+if (by_name.is_named()) std::printf("%ls\n", by_name.name().c_str());
+```
+
+### `resource_t`
+```cpp
+struct resource_t {
+    resource_id_t type;
+    resource_id_t name;
+    std::uint16_t language = 0;
+    std::uint32_t code_page = 0;
+    std::vector<std::uint8_t> data;
+};
+```
+One resource: its type, its name or ID, its language (0 is neutral), its code page and its bytes. Declared in `model/resource.hpp`.
+
+### `to_upper_case`
+```cpp
+std::wstring to_upper_case(std::wstring text);
+```
+Converts a name to upper case with the invariant locale's rules (`LCMapStringEx`). `resource_id_t` calls it for every name. Throws `error_t` if the conversion fails.
+```cpp
+const auto upper = twilight::to_upper_case(L"été");
+```
+
+### `compare_resource_ids`, `compare_resource_names`
+```cpp
+inline int compare_resource_ids(const resource_id_t& a, const resource_id_t& b) noexcept;
+inline int compare_resource_names(const std::wstring& a, const std::wstring& b) noexcept;
+```
+Return -1, 0 or 1. Named IDs sort before numeric IDs, and names compare by code unit. This is the order a PE resource directory is stored in.
+```cpp
+if (twilight::compare_resource_ids(a, b) < 0) { /* a sorts first */ }
+```
+
+### `handle_resources`
+```cpp
+const std::vector<resource_t>& handle_resources();
+```
+Returns every resource of the file. The resource tree is parsed on first use, and a malformed resource directory throws `error_t` at that point. The reference is valid until the next `handle_set_resource` or `handle_remove_resource`.
+```cpp
+for (const auto& r : image->handle_resources()) { /* r.type, r.name, r.data */ }
+```
+
+### `handle_find_resource`
+```cpp
+const resource_t* handle_find_resource(const resource_id_t& type, const resource_id_t& name,
+                                       std::optional<std::uint16_t> language = std::nullopt);
+```
+Returns the resource with the given type and name, or `nullptr`. Without a language, the first language found is returned. The pointer is valid until the next `handle_set_resource` or `handle_remove_resource`.
+```cpp
+if (const auto* r = image->handle_find_resource(twilight::resource_type_t::manifest, 1)) { /* r->data */ }
+```
+
+### `handle_set_resource`
+```cpp
+void handle_set_resource(const resource_id_t& type, const resource_id_t& name, std::span<const std::uint8_t> data,
+                         std::uint16_t language = 0, std::uint32_t code_page = 0);
+```
+Sets the resource with the given type, name and language. An existing resource with the same three is replaced, and otherwise a new one is added. The data is copied. When the image is saved, the whole resource tree is written to a new `.twrsrc` section, and the resource directory is pointed at it. The original `.rsrc` bytes stay in the file, unused.
+```cpp
+const std::vector<std::uint8_t> config = {1, 2, 3};
+image->handle_set_resource(twilight::resource_type_t::raw_data, L"CONFIG", config);
+```
+
+### `handle_remove_resource`
+```cpp
+bool handle_remove_resource(const resource_id_t& type, const resource_id_t& name,
+                            std::optional<std::uint16_t> language = std::nullopt);
+```
+Removes the resource with the given type and name. Without a language, every language of that name is removed. Returns false if nothing matched. If the last resource is removed, the saved file's resource directory is cleared.
+```cpp
+image->handle_remove_resource(twilight::resource_type_t::raw_data, L"CONFIG");
+```
+
+### `handle_resource_changes`
+```cpp
+const std::vector<resource_t>* handle_resource_changes() const noexcept;
+```
+Internal. Returns the resource list if it has changed since the file was read, and `nullptr` otherwise. The save path uses it.
+
 ## Functions (`function_t`)
 
 Declared in `model/function.hpp`. A function holds its blocks, instructions and the unwind frame.
@@ -2434,7 +2547,7 @@ Declared in `analysis/cfg.hpp` and `analysis/liveness.hpp`.
 ```cpp
 void build_blocks(const image_t& image, function_t& fn);
 ```
-Decodes a function's bytes and builds its blocks, instructions, branches and unresolved-edge flags. The disassembler calls it for each function. Call it yourself for a function you loaded with `handle_load_function`.
+Decodes a function's bytes and builds its blocks, instructions, branches and unresolved-edge flags. It follows direct branches, and it follows MSVC-style switch tables whose entries stay inside the function: the case bodies join the function, and the dispatch itself stays unresolved. A table ends at the first target that conflicts with code already decoded, and a table with fewer than three accepted targets is ignored. The disassembler calls it for each function. Call it yourself for a function you loaded with `handle_load_function`.
 ```cpp
 auto* fn = image->handle_load_function(addr, size, "probe");
 twilight::analysis::build_blocks(*image, *fn);
@@ -2630,6 +2743,33 @@ std::vector<runtime_function_t> read_runtime_functions(const file_t& f, std::spa
 Reads the exception directory: one entry per function with unwind data.
 ```cpp
 const auto entries = twilight::pe::read_runtime_functions(headers, file_bytes);
+```
+
+### `pe::read_unwind_flags`
+```cpp
+std::uint8_t read_unwind_flags(const file_t& f, std::span<const std::uint8_t> bytes, const runtime_function_t& rf);
+```
+Returns the flags of a function's unwind info: `0x01` for an exception handler, `0x02` for a termination handler and `0x04` for a chained entry. Returns 0 if the unwind info is not in the file.
+```cpp
+const auto flags = twilight::pe::read_unwind_flags(headers, file_bytes, entries[0]);
+```
+
+### `pe::read_resources`
+```cpp
+std::vector<resource_t> read_resources(const file_t& f, std::span<const std::uint8_t> file);
+```
+Reads the resource directory of a file into a flat list of resources. Throws `error_t` for a malformed directory, a name or data entry outside the file, or a resource nested too deeply.
+```cpp
+const auto items = twilight::pe::read_resources(headers, file_bytes);
+```
+
+### `pe::write_resources`
+```cpp
+std::vector<std::uint8_t> write_resources(std::span<const resource_t> items, std::uint32_t base_rva);
+```
+Builds a resource directory for `items`, to be placed at `base_rva`, and returns its bytes. The data entries hold RVAs computed from `base_rva`. The entries are sorted as the loader expects. An empty list gives a 16-byte header. Throws `error_t` for a name longer than 65,535 characters.
+```cpp
+const auto blob = twilight::pe::write_resources(items, 0x9000);
 ```
 
 ### `pe::read_imports`
