@@ -26,6 +26,8 @@ struct export_entry_t {
 
 std::vector<runtime_function_t> read_runtime_functions(const file_t& f, std::span<const std::uint8_t> bytes);
 
+std::uint8_t read_unwind_flags(const file_t& f, std::span<const std::uint8_t> bytes, const runtime_function_t& rf);
+
 std::vector<import_entry_t> read_imports(const file_t& f, std::span<const std::uint8_t> bytes);
 
 std::vector<export_entry_t> read_exports(const file_t& f, std::span<const std::uint8_t> bytes);

@@ -81,6 +81,13 @@ std::vector<runtime_function_t> read_runtime_functions(const file_t& f, std::spa
     return out;
 }
 
+std::uint8_t read_unwind_flags(const file_t& f, std::span<const std::uint8_t> bytes, const runtime_function_t& rf) {
+    const auto offset = rva_to_offset(f, rf.unwind_info_address);
+    if (!offset || *offset >= bytes.size())
+        return 0;
+    return static_cast<std::uint8_t>(bytes[*offset] >> 3);
+}
+
 std::vector<import_entry_t> read_imports(const file_t& f, std::span<const std::uint8_t> bytes) {
     std::vector<import_entry_t> out;
     const auto dir = find_directory(f, directory_type_t::imports);

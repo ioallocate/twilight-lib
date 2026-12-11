@@ -28,6 +28,7 @@ namespace {
 constexpr std::uint32_t image_scn_mem_read = 0x40000000;
 constexpr std::uint32_t image_scn_mem_write = 0x80000000;
 constexpr std::uint32_t image_scn_mem_execute = 0x20000000;
+constexpr std::uint8_t unwind_chain_info = 0x04;
 
 section_flags_t map_section_flags(std::uint32_t characteristics) {
     section_flags_t flags{};
@@ -56,6 +57,20 @@ std::string hex8(std::uint32_t value) {
     for (int shift = 28; shift >= 0; shift -= 4)
         out.push_back(digits[(value >> shift) & 0xF]);
     return out;
+}
+
+void add_external_targets(const function_t& fn, std::set<std::uint64_t>& targets) {
+    const std::uint64_t begin = fn.handle_addr();
+    const std::uint64_t end = begin + fn.handle_size();
+    for (const instruction_t* insn : fn.handle_instructions()) {
+        const insn_info_t& info = insn->handle_info();
+        const bool branch = info.branch == branch_type_t::jump || info.branch == branch_type_t::conditional ||
+                            info.branch == branch_type_t::call;
+        if (!branch || !info.relative)
+            continue;
+        if (info.target < begin || info.target >= end)
+            targets.insert(info.target);
+    }
 }
 
 std::unique_ptr<image_t> build_image(std::vector<std::uint8_t> file) {
@@ -89,19 +104,47 @@ std::unique_ptr<image_t> build_image(std::vector<std::uint8_t> file) {
               [](const pe::runtime_function_t& a, const pe::runtime_function_t& b) {
                   return a.begin_address < b.begin_address;
               });
-    for (const pe::runtime_function_t& rf : runtime) {
+    auto load = [&](const pe::runtime_function_t& rf) {
         const auto named = names.find(rf.begin_address);
         std::string name = named != names.end() ? named->second : "sub_" + hex8(rf.begin_address);
         function_t* fn = image->handle_load_function(headers.optional.image_base + rf.begin_address,
                                                      static_cast<std::uint64_t>(rf.end_address) - rf.begin_address,
                                                      std::move(name));
-        const auto unwind = pe::rva_to_offset(headers, rf.unwind_info_address);
-        if (unwind && *unwind < file.size() && (file[*unwind] >> 3) != 0)
+        if (pe::read_unwind_flags(headers, file, rf) != 0)
             fn->handle_mark_exception_handler();
+        return fn;
+    };
+
+    // A chained entry describes a piece of another function, and its bytes are not
+    // always code: MSVC can place a jump table inside one. Such an entry is only
+    // disassembled once a branch from code already walked reaches its start.
+    std::vector<pe::runtime_function_t> fragments;
+    std::set<std::uint64_t> reached;
+    for (const pe::runtime_function_t& rf : runtime) {
+        if ((pe::read_unwind_flags(headers, file, rf) & unwind_chain_info) != 0) {
+            fragments.push_back(rf);
+            continue;
+        }
+        function_t* fn = load(rf);
+        analysis::build_blocks(*image, *fn);
+        add_external_targets(*fn, reached);
     }
 
-    for (function_t* fn : image->handle_functions())
-        analysis::build_blocks(*image, *fn);
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (auto it = fragments.begin(); it != fragments.end();) {
+            if (reached.count(headers.optional.image_base + it->begin_address) == 0) {
+                ++it;
+                continue;
+            }
+            function_t* fn = load(*it);
+            analysis::build_blocks(*image, *fn);
+            add_external_targets(*fn, reached);
+            it = fragments.erase(it);
+            grew = true;
+        }
+    }
 
     return image;
 }
