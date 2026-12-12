@@ -41,6 +41,11 @@
       <PreprocessorDefinitions>ZYDIS_STATIC_BUILD;ZYCORE_STATIC_BUILD;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
+    <PostBuildEvent>
+      <Command>robocopy "$(ProjectDir)." "$(OutDir)." *.hpp /S /NFL /NDL /NJH /NJS /NP &gt;nul
+if errorlevel 8 exit /b 1
+exit /b 0</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="core\symbols\pdb.cpp" />
