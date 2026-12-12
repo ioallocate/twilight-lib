@@ -1,6 +1,7 @@
 #include "core/model/section.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 #include "core/errors.hpp"
 
@@ -29,6 +30,12 @@ void section_t::handle_set_bytes(std::span<const std::uint8_t> bytes) {
     if (bytes.size() != bytes_.size())
         throw error_t("section '" + name_ + "' cannot change size");
     std::copy(bytes.begin(), bytes.end(), bytes_.begin());
+}
+
+void section_t::handle_write_at(std::uint64_t offset, std::span<const std::uint8_t> bytes) {
+    if (offset > bytes_.size() || bytes.size() > bytes_.size() - offset)
+        throw error_t("write lies outside section '" + name_ + "'");
+    std::copy(bytes.begin(), bytes.end(), bytes_.begin() + static_cast<std::ptrdiff_t>(offset));
 }
 
 section_flags_t section_t::handle_flags() const noexcept {

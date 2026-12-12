@@ -309,11 +309,41 @@ auto* s = image->handle_add_section(".data2", data,
 ```cpp
 void handle_set_space(section_t* space);
 ```
-Sets the section that save writes into. Save puts everything it adds into this section, from its start, in this order: the TLS block, the resource tree, the bodies of new and replaced functions, then the relocation and unwind tables. The section must have been added with `handle_add_section`, and it must be readable, plus executable if functions go in it, and writable if there is a TLS callback. Its size is yours to choose. Save throws `error_t` and writes nothing if the space is missing or too small. The message gives the size needed. Pass `nullptr` to clear it.
+Sets the section that save writes into. Save puts everything it adds into this section, in this order: the TLS block, the resource tree, the bodies of new and replaced functions, then the relocation and unwind tables. The library never picks a section itself, and it writes nowhere else.
+
+The space can be a section you added with `handle_add_section`. Then the bytes are written from its start, and its size is yours to choose. It can also be a section from the input file. Then the bytes are written after the section's data, into its room (see `handle_section_limit`). Either way the section must be readable, executable if functions go in it, and writable if there is a TLS callback. Save throws `error_t` and writes nothing if the space is missing, too small, or lacks one of those flags. The message gives the room or size needed. Pass `nullptr` to clear it.
 ```cpp
 auto* space = image->handle_add_section(".hspace", std::vector<std::uint8_t>(4096, 0),
     twilight::section_flags_t::read | twilight::section_flags_t::write | twilight::section_flags_t::execute);
 image->handle_set_space(space);
+```
+
+### `handle_section_end`
+```cpp
+std::uint64_t handle_section_end(const section_t* section) const;
+```
+Returns the end of a section's data, as an offset from its start. For a section from the input file, this is its virtual data, which `handle_extend_section` grows. For a section you added, it is its size.
+```cpp
+auto end = image->handle_section_end(image->handle_section(".rdata"));
+```
+
+### `handle_section_limit`
+```cpp
+std::uint64_t handle_section_limit(const section_t* section) const;
+```
+Returns the offset from a section's start up to which it may hold data. For a section from the input file, that is its raw data in the file, cut short where the next section starts. The raw data is never moved, so nothing outside the section changes. For a section you added, it is its size. The room left is the limit minus the end.
+```cpp
+auto room = image->handle_section_limit(s) - image->handle_section_end(s);
+```
+
+### `handle_extend_section`
+```cpp
+std::uint64_t handle_extend_section(section_t* section, std::span<const std::uint8_t> bytes);
+```
+Inserts bytes at the end of a section from the input file, growing it into its room. Returns the address of the new bytes. Throws `error_t`, and changes nothing, if the section is one you added, or if the bytes do not fit in the room. Bytes cannot be inserted in the middle of a section: that would move every address after them.
+```cpp
+const std::vector<std::uint8_t> note = {'o', 'k', 0};
+auto at = image->handle_extend_section(image->handle_section(".rdata"), note);
 ```
 
 ### `handle_space`
@@ -1267,6 +1297,17 @@ void handle_set_bytes(std::span<const std::uint8_t> bytes);
 Replaces the section's bytes. The section's size changes to match.
 ```cpp
 s->handle_set_bytes(new_bytes);
+```
+
+Rewriting works for a section from the input file too: the same-size bytes are written in place at save. A section from the input file cannot change size this way; use `image_t::handle_extend_section` to add bytes at its end.
+
+### `handle_write_at`
+```cpp
+void handle_write_at(std::uint64_t offset, std::span<const std::uint8_t> bytes);
+```
+Overwrites part of the section's bytes at `offset`, without changing its size. Throws `error_t` if the bytes would run past the end of the section. `handle_extend_section` uses it.
+```cpp
+s->handle_write_at(0x10, std::vector<std::uint8_t>{0x90, 0x90});
 ```
 
 ### `handle_flags`

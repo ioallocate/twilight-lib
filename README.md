@@ -52,6 +52,7 @@ thats it!.
 * Instruction handles with generation checks
 * Emitter with labels, branch relaxation and layout
 * New functions, whole-function replacement and TLS callbacks, written into a section you designate with `handle_set_space`. Save never creates a section.
+* Sections from the input file can be rewritten in place, and bytes can be inserted at their end, within the room the file leaves (`handle_section_limit`).
 * Runtime feature slots and an API table through the import table
 * Liveness: dead registers, live flags and scratch registers
 * Unwind data for declared frames

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -79,10 +80,21 @@ public:
     section_t* handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes, section_flags_t flags);
 
     // The section the save writes into: the bodies of new and replaced functions, the TLS block, the
-    // resource tree, and the relocation and unwind tables. It must be a section added with
-    // handle_add_section. Save never creates a section of its own. nullptr clears it.
+    // resource tree, and the relocation and unwind tables. It can be a section you added, which is written
+    // from its start, or a section from the input file, which is written after its data. Save never creates
+    // a section of its own. nullptr clears it.
     void handle_set_space(section_t* space);
     section_t* handle_space() const noexcept { return space_; }
+
+    // The end of a section's data, as an offset from its start. For a section you added, the size.
+    // For a section from the input file, the end of its virtual data.
+    std::uint64_t handle_section_end(const section_t* section) const;
+    // The offset from a section's start up to which it may hold data. For a section from the input file,
+    // that is its raw data, cut short where the next section begins. For a section you added, its size.
+    std::uint64_t handle_section_limit(const section_t* section) const;
+    // Inserts bytes at the end of a section from the input file, growing it into its room. Returns their
+    // address. Only input sections can grow, and only within handle_section_limit.
+    std::uint64_t handle_extend_section(section_t* section, std::span<const std::uint8_t> bytes);
 
     function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);
     void handle_add_fixup(fixup_type_t kind, std::uint64_t site, target_t target);
@@ -110,6 +122,8 @@ private:
     std::vector<std::uint8_t> file_;
     std::size_t original_sections_ = 0;
     section_t* space_ = nullptr;
+    std::map<std::size_t, std::uint64_t> end_overrides_;
+    std::size_t section_index(const section_t* section) const;
     std::vector<std::unique_ptr<section_t>> sections_;
     std::vector<std::unique_ptr<function_t>> functions_;
     std::vector<std::unique_ptr<import_t>> imports_;

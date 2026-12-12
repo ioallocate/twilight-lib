@@ -257,11 +257,25 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
     // order: the TLS block, the resource tree, the placed code, then the relocation and unwind tables.
     // Offsets are counted from the start of the space.
     const section_t* space = image.handle_space();
-    const std::uint64_t space_rva = space != nullptr ? space->handle_addr() - base : 0;
+    std::size_t space_index = sections.size();
+    for (std::size_t i = 0; i < sections.size(); ++i)
+        if (sections[i] == space)
+            space_index = i;
+    const bool space_is_input = space != nullptr && space_index < original;
+    // A section from the input file is written after its data. A section you added is written from its start.
+    const std::uint64_t space_base = space_is_input ? align_up(image.handle_section_end(space), code_alignment) : 0;
+    std::uint64_t space_capacity = 0;
+    if (space != nullptr) {
+        const std::uint64_t limit = image.handle_section_limit(space);
+        space_capacity = limit > space_base ? limit - space_base : 0;
+    }
+    const std::uint64_t space_rva = space != nullptr ? space->handle_addr() - base + space_base : 0;
     std::uint64_t used = 0;
-    auto reserve = [&used](std::uint64_t size) {
+    std::uint64_t content_end = 0;
+    auto reserve = [&used, &content_end](std::uint64_t size) {
         const std::uint64_t at = used;
         used = align_up(used + size, code_alignment);
+        content_end = at + size;
         return at;
     };
 
@@ -391,11 +405,11 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
         reserve(code_bytes.size());
     }
 
-    if (used > 0) {
+    if (content_end > 0) {
         if (space == nullptr)
-            throw error_t("saving adds " + std::to_string(used) +
+            throw error_t("saving adds " + std::to_string(content_end) +
                           " bytes of code and tables, and no space is set for them. Add a section with "
-                          "handle_add_section and pass it to handle_set_space");
+                          "handle_add_section, or pick a section from the input file, and pass it to handle_set_space");
         const std::string space_name(space->handle_name());
         if (!has_flag(space->handle_flags(), section_flags_t::read))
             throw error_t("the space '" + space_name + "' must be readable");
@@ -403,23 +417,35 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
             throw error_t("the space '" + space_name + "' must be executable, because functions are placed in it");
         if (tls_block && !has_flag(space->handle_flags(), section_flags_t::write))
             throw error_t("the space '" + space_name + "' must be writable, because the TLS block is placed in it");
-        if (used > space->handle_size())
-            throw error_t("the space '" + space_name + "' is " + std::to_string(space->handle_size()) +
-                          " bytes, but saving needs " + std::to_string(used) + " bytes");
+        if (content_end > space_capacity)
+            throw error_t("the space '" + space_name + "' has room for " + std::to_string(space_capacity) +
+                          " bytes, but saving needs " + std::to_string(content_end) + " bytes");
+    }
+
+    // What the space holds after save: its current bytes, with the TLS block, the resource tree and the
+    // code written at their offsets from the space's start.
+    std::vector<std::uint8_t> space_bytes;
+    if (space != nullptr && content_end > 0) {
+        const auto mem = space->handle_bytes();
+        space_bytes.assign(mem.begin(), mem.end());
+        auto at = [&space_bytes](std::uint64_t offset) {
+            return space_bytes.begin() + static_cast<std::ptrdiff_t>(offset);
+        };
+        if (tls_block)
+            std::copy(tls_block->bytes.begin(), tls_block->bytes.end(), at(space_base + tls_offset));
+        if (!res_bytes.empty())
+            std::copy(res_bytes.begin(), res_bytes.end(), at(space_base + res_offset));
+        if (!code_bytes.empty())
+            std::copy(code_bytes.begin(), code_bytes.end(), at(space_base + code_offset));
     }
 
     std::vector<new_section_t> added;
     for (std::size_t i = original; i < sections.size(); ++i) {
         const section_t* s = sections[i];
         const auto mem = s->handle_bytes();
-        std::vector<std::uint8_t> content(mem.begin(), mem.end());
-        if (s == space) {
-            if (tls_block)
-                std::copy(tls_block->bytes.begin(), tls_block->bytes.end(),
-                          content.begin() + static_cast<std::ptrdiff_t>(tls_offset));
-            std::copy(res_bytes.begin(), res_bytes.end(), content.begin() + static_cast<std::ptrdiff_t>(res_offset));
-            std::copy(code_bytes.begin(), code_bytes.end(), content.begin() + static_cast<std::ptrdiff_t>(code_offset));
-        }
+        std::vector<std::uint8_t> content = s == space && !space_bytes.empty()
+                                                ? space_bytes
+                                                : std::vector<std::uint8_t>(mem.begin(), mem.end());
         added.push_back({std::string(s->handle_name()), characteristics_of(s->handle_flags()), s->handle_addr() - base,
                          std::move(content)});
     }
@@ -450,7 +476,27 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
     }
     f.file.number_of_sections = static_cast<std::uint16_t>(f.sections.size());
 
-    if (!added.empty()) {
+    // Sections from the input file that grew, and the input space, get their new virtual size. Their raw
+    // bytes are already in the output: they lie inside the raw data, which is never moved.
+    bool grown = false;
+    for (std::size_t i = 0; i < original; ++i) {
+        pe::section_header_t& sh = f.sections[i];
+        const std::uint64_t end = image.handle_section_end(sections[i]);
+        const std::uint64_t before = sh.virtual_size != 0 ? sh.virtual_size : sh.size_of_raw_data;
+        if (end != before) {
+            sh.virtual_size = static_cast<std::uint32_t>(end);
+            grown = true;
+        }
+    }
+    if (space_is_input && content_end > 0) {
+        pe::section_header_t& sh = f.sections[space_index];
+        const std::size_t n = std::min<std::size_t>(sh.size_of_raw_data, space_bytes.size());
+        std::copy_n(space_bytes.begin(), n, out.begin() + static_cast<std::ptrdiff_t>(sh.pointer_to_raw_data));
+        sh.virtual_size = static_cast<std::uint32_t>(space_base + content_end);
+        grown = true;
+    }
+
+    if (!added.empty() || grown) {
         std::uint64_t image_end = 0;
         for (const pe::section_header_t& s : f.sections)
             image_end = std::max<std::uint64_t>(image_end, static_cast<std::uint64_t>(s.virtual_address) +

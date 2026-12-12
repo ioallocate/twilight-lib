@@ -202,21 +202,61 @@ const std::vector<resource_t>* image_t::handle_resource_changes() const noexcept
     return resources_changed_ ? &*resources_ : nullptr;
 }
 
+std::size_t image_t::section_index(const section_t* section) const {
+    for (std::size_t i = 0; i < sections_.size(); ++i)
+        if (sections_[i].get() == section)
+            return i;
+    throw error_t("the section is not part of this image");
+}
+
 void image_t::handle_set_space(section_t* space) {
     if (space == nullptr) {
         space_ = nullptr;
         return;
     }
-    for (std::size_t i = 0; i < sections_.size(); ++i) {
-        if (sections_[i].get() != space)
-            continue;
-        if (i < original_sections_)
-            throw error_t("the space must be a section added with handle_add_section, and '" +
-                          std::string(space->handle_name()) + "' comes from the file");
-        space_ = space;
-        return;
+    section_index(space);
+    space_ = space;
+}
+
+std::uint64_t image_t::handle_section_end(const section_t* section) const {
+    const std::size_t i = section_index(section);
+    if (i >= original_sections_)
+        return section->handle_size();
+    const auto override = end_overrides_.find(i);
+    if (override != end_overrides_.end())
+        return override->second;
+    const pe::section_header_t& sh = headers_.sections[i];
+    return sh.virtual_size != 0 ? sh.virtual_size : sh.size_of_raw_data;
+}
+
+std::uint64_t image_t::handle_section_limit(const section_t* section) const {
+    const std::size_t i = section_index(section);
+    if (i >= original_sections_)
+        return section->handle_size();
+    std::uint64_t limit = headers_.sections[i].size_of_raw_data;
+    if (i + 1 < sections_.size()) {
+        const std::uint64_t start = section->handle_addr() - handle_image_base();
+        const std::uint64_t next = sections_[i + 1]->handle_addr() - handle_image_base();
+        if (next > start)
+            limit = std::min(limit, next - start);
     }
-    throw error_t("the space is not a section of this image");
+    return limit;
+}
+
+std::uint64_t image_t::handle_extend_section(section_t* section, std::span<const std::uint8_t> bytes) {
+    const std::size_t i = section_index(section);
+    if (i >= original_sections_)
+        throw error_t("'" + std::string(section->handle_name()) +
+                      "' is a section you added, so its size is fixed. Use handle_set_bytes to rewrite it");
+    const std::uint64_t end = handle_section_end(section);
+    const std::uint64_t limit = handle_section_limit(section);
+    const std::uint64_t room = limit > end ? limit - end : 0;
+    if (bytes.size() > room)
+        throw error_t("section '" + std::string(section->handle_name()) + "' has room for " + std::to_string(room) +
+                      " more bytes, but " + std::to_string(bytes.size()) + " were given");
+    section->handle_write_at(end, bytes);
+    end_overrides_[i] = end + bytes.size();
+    return section->handle_addr() + end;
 }
 
 section_t* image_t::handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes,
