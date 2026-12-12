@@ -74,8 +74,7 @@ std::vector<runtime_function_t> read_runtime_functions(const file_t& f, std::spa
         rf.unwind_info_address = utils::read_le32(bytes, o + 8);
         if (rf.begin_address == 0 && rf.end_address == 0 && rf.unwind_info_address == 0)
             continue;
-        if (rf.begin_address >= rf.end_address)
-            fail(parse_error_type_t::bad_directory, o, "runtime function begins at or after its end");
+        // An entry whose end is not after its begin is kept as it is. The disassembler skips that one function.
         out.push_back(rf);
     }
     return out;

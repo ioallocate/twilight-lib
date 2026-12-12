@@ -93,7 +93,7 @@ Options for loading a file. `markers` lists the patterns to search for. `pdb` na
 ```cpp
 std::unique_ptr<image_t> disassemble(const std::filesystem::path& path);
 ```
-Loads and disassembles a PE file. Throws `pe::parse_error_t` if the headers are malformed, or `error_t` if the file cannot be read.
+Loads and disassembles a PE file. Throws `pe::parse_error_t` if the headers are malformed, or `error_t` if the file cannot be read. A single function that cannot be analysed does not stop the load. It is skipped: it keeps no blocks, and `handle_is_skipped` reports it along with the reason.
 ```cpp
 auto image = twilight::disassemble(std::filesystem::path("target.exe"));
 ```
@@ -664,6 +664,35 @@ Marks the function's control flow as unknown.
 fn->handle_mark_unresolved();
 ```
 
+### `handle_is_skipped`
+```cpp
+bool handle_is_skipped() const noexcept;
+```
+Returns true if the function could not be analysed and was skipped. A skipped function keeps no blocks or instructions, and edits to it throw `error_t`. Causes: bytes that do not decode, an instruction that crosses the function's end or overlaps another, code that runs outside mapped memory, or a runtime function entry whose end is not after its begin. The rest of the image still loads.
+```cpp
+for (twilight::function_t* fn : image->handle_functions())
+    if (fn->handle_is_skipped())
+        std::cout << fn->handle_name() << ": " << fn->handle_skip_reason() << "\n";
+```
+
+### `handle_skip_reason`
+```cpp
+std::string_view handle_skip_reason() const noexcept;
+```
+Returns the reason a function was skipped, or an empty string if it was not.
+```cpp
+const auto why = fn->handle_skip_reason();
+```
+
+### `handle_mark_skipped`
+```cpp
+void handle_mark_skipped(std::string reason);
+```
+Marks the function as skipped with `reason`, and removes its blocks and instructions. The disassembler and `build_blocks` call it for you. Call it yourself only to take a function out of analysis.
+```cpp
+fn->handle_mark_skipped("not analysed");
+```
+
 ### `handle_has_exception_handler`
 ```cpp
 bool handle_has_exception_handler() const noexcept;
@@ -776,7 +805,7 @@ auto* bb = fn->handle_new_block([](twilight::emitter_t* e) { e->handle_nop(); })
 ```cpp
 void handle_replace_body(const std::function<void(emitter_t*)>& emit);
 ```
-Replaces the whole body of the function with the code `emit` writes. The old blocks are retired, the generation changes, and the function is marked modified. At save, the original entry is redirected to the new body with a 5-byte jump, so the function must be at least 5 bytes long.
+Replaces the whole body of the function with the code `emit` writes. The old blocks are retired, the generation changes, and the function is marked modified. At save, the original entry is redirected to the new body with a 5-byte jump, so the function must be at least 5 bytes long. Throws `error_t` if the function is skipped (`handle_is_skipped`).
 ```cpp
 fn->handle_replace_body([](twilight::emitter_t* e) {
     e->handle_mov(twilight::operand_t(twilight::reg_t::rax), twilight::operand_t(std::int64_t(42)));
@@ -2548,6 +2577,8 @@ Declared in `analysis/cfg.hpp` and `analysis/liveness.hpp`.
 void build_blocks(const image_t& image, function_t& fn);
 ```
 Decodes a function's bytes and builds its blocks, instructions, branches and unresolved-edge flags. It follows direct branches, and it follows MSVC-style switch tables whose entries stay inside the function: the case bodies join the function, and the dispatch itself stays unresolved. A table ends at the first target that conflicts with code already decoded, and a table with fewer than three accepted targets is ignored. The disassembler calls it for each function. Call it yourself for a function you loaded with `handle_load_function`.
+
+It does not throw for bad code. If the function's bytes cannot be analysed, the function is marked skipped (`handle_is_skipped`), keeps no blocks, and the reason is in `handle_skip_reason`. A function that is already skipped is left as it is.
 ```cpp
 auto* fn = image->handle_load_function(addr, size, "probe");
 twilight::analysis::build_blocks(*image, *fn);
@@ -2740,7 +2771,7 @@ One export read from an input's export table.
 ```cpp
 std::vector<runtime_function_t> read_runtime_functions(const file_t& f, std::span<const std::uint8_t> bytes);
 ```
-Reads the exception directory: one entry per function with unwind data.
+Reads the exception directory: one entry per function with unwind data. An entry whose end is not after its begin is returned as it is, so the caller can skip that one function. The disassembler does this.
 ```cpp
 const auto entries = twilight::pe::read_runtime_functions(headers, file_bytes);
 ```

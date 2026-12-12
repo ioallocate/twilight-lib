@@ -107,9 +107,13 @@ std::unique_ptr<image_t> build_image(std::vector<std::uint8_t> file) {
     auto load = [&](const pe::runtime_function_t& rf) {
         const auto named = names.find(rf.begin_address);
         std::string name = named != names.end() ? named->second : "sub_" + hex8(rf.begin_address);
-        function_t* fn = image->handle_load_function(headers.optional.image_base + rf.begin_address,
-                                                     static_cast<std::uint64_t>(rf.end_address) - rf.begin_address,
-                                                     std::move(name));
+        // An entry whose end is not after its begin has no extent. Its function is loaded with size zero and skipped.
+        const bool bounded = rf.end_address > rf.begin_address;
+        function_t* fn = image->handle_load_function(
+            headers.optional.image_base + rf.begin_address,
+            bounded ? static_cast<std::uint64_t>(rf.end_address) - rf.begin_address : 0, std::move(name));
+        if (!bounded)
+            fn->handle_mark_skipped("runtime function begins at or after its end");
         if (pe::read_unwind_flags(headers, file, rf) != 0)
             fn->handle_mark_exception_handler();
         return fn;
@@ -176,6 +180,7 @@ void place_markers(image_t& image, const std::filesystem::path& path, const load
     std::unique_ptr<symbols::pdb_t> pdb;
     std::set<std::string> placed;
     std::set<std::string> outside_without_pdb;
+    std::set<std::string> inside_skipped;
 
     for (section_t* section : image.handle_sections()) {
         if ((static_cast<std::uint32_t>(section->handle_flags()) & static_cast<std::uint32_t>(section_flags_t::execute)) == 0)
@@ -204,6 +209,11 @@ void place_markers(image_t& image, const std::filesystem::path& path, const load
                     fn = image.handle_load_function(sym->addr, sym->size, sym->name);
                     analysis::build_blocks(image, *fn);
                 }
+                if (fn->handle_is_skipped()) {
+                    // The match is inside a function that was skipped. The marker is not placed, and that is not an error.
+                    inside_skipped.insert(c.name);
+                    continue;
+                }
 
                 const auto insns = fn->handle_instructions();
                 std::size_t first = insns.size();
@@ -227,7 +237,7 @@ void place_markers(image_t& image, const std::filesystem::path& path, const load
     }
 
     for (const compiled_t& c : compiled) {
-        if (placed.find(c.name) != placed.end())
+        if (placed.find(c.name) != placed.end() || inside_skipped.find(c.name) != inside_skipped.end())
             continue;
         if (outside_without_pdb.find(c.name) != outside_without_pdb.end())
             throw error_t("marker " + c.name + " matches code with no unwind data, and no PDB gives its bounds");

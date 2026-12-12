@@ -13,6 +13,7 @@ look at the ideas of what this library can be used for! ->
 * Networking is on the todo list.
 * The hash checks and the native runner execute emitted code in the calling process. Run them only on code you trust.
 * Leaf functions (no unwind data) are found only through their PDB, which must sit next to the executable under the name the executable records.
+* A function that cannot be analysed (bytes that do not decode, an instruction that crosses its end, or a runtime function entry with no extent) is skipped. It keeps no blocks, the rest of the image still loads, and `handle_is_skipped()` says which functions were skipped.
 * Control Flow Guard binaries are refused on save.
 * Use this only on software you own or are authorized to test. There is no warranty.
 * This library has been writing by claude.

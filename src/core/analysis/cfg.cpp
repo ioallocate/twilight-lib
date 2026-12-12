@@ -275,7 +275,11 @@ private:
 
 }
 
-void build_blocks(const image_t& image, function_t& fn) {
+namespace {
+
+// Builds the blocks of one function. Throws error_t when the function's bytes cannot be analysed.
+// The caller clears whatever was added before the throw.
+void analyse(const image_t& image, function_t& fn) {
     const std::uint64_t begin = fn.handle_addr();
     const std::uint64_t end = begin + fn.handle_size();
     auto in_function = [&](std::uint64_t addr) { return addr >= begin && addr < end; };
@@ -353,6 +357,19 @@ void build_blocks(const image_t& image, function_t& fn) {
                 fn.handle_mark_unresolved();
             break;
         }
+    }
+}
+
+}
+
+void build_blocks(const image_t& image, function_t& fn) {
+    if (fn.handle_is_skipped())
+        return;
+    try {
+        analyse(image, fn);
+    } catch (const error_t& e) {
+        // One bad function must not stop the image from loading. It keeps no blocks, and the reason is kept.
+        fn.handle_mark_skipped(e.what());
     }
 }
 

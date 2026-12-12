@@ -45,7 +45,26 @@ item_t* function_t::handle_new_item() {
     return items_.back().get();
 }
 
+void function_t::check_editable() const {
+    if (skipped_)
+        throw error_t("function '" + name_ + "' was skipped during analysis (" + skip_reason_ +
+                      "), so it has no blocks to edit");
+}
+
+void function_t::handle_mark_skipped(std::string reason) {
+    for (auto& b : blocks_)
+        retired_blocks_.push_back(std::move(b));
+    blocks_.clear();
+    for (auto& i : instructions_)
+        retired_instructions_.push_back(std::move(i));
+    instructions_.clear();
+    ++generation_;
+    skipped_ = true;
+    skip_reason_ = std::move(reason);
+}
+
 basic_block_t* function_t::handle_insert_block_after(const basic_block_t* after) {
+    check_editable();
     for (std::size_t i = 0; i < blocks_.size(); ++i) {
         if (blocks_[i].get() == after) {
             blocks_.insert(blocks_.begin() + static_cast<std::ptrdiff_t>(i) + 1,
@@ -57,6 +76,7 @@ basic_block_t* function_t::handle_insert_block_after(const basic_block_t* after)
 }
 
 void function_t::handle_replace_body(const std::function<void(emitter_t*)>& emit) {
+    check_editable();
     for (auto& b : blocks_)
         retired_blocks_.push_back(std::move(b));
     blocks_.clear();
@@ -68,6 +88,7 @@ void function_t::handle_replace_body(const std::function<void(emitter_t*)>& emit
 }
 
 basic_block_t* function_t::handle_new_block(const std::function<void(emitter_t*)>& emit) {
+    check_editable();
     basic_block_t* bb = handle_add_block();
     try {
         emitter_t e(image_, this, bb, 0);
@@ -81,6 +102,7 @@ basic_block_t* function_t::handle_new_block(const std::function<void(emitter_t*)
 }
 
 std::map<const basic_block_t*, basic_block_t*> function_t::handle_commit() {
+    check_editable();
     struct snapshot_t {
         basic_block_t* old;
         std::vector<item_t*> items;
