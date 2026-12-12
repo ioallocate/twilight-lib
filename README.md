@@ -69,6 +69,7 @@ Not included. The library provides the hooks to build them.
 * Decoys: fake functions and dead branches
 * MBA, junk code and opaque predicates
 * Anti-debug and anti-tamper checks
+* Basically whatever you can think of
 
 ## Plus-Sign
 
