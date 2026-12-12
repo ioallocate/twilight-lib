@@ -19,6 +19,7 @@
 #include "core/model/function.hpp"
 #include "core/pe/directories.hpp"
 #include "core/pe/offsets.hpp"
+#include "core/pe/relocations.hpp"
 #include "core/pe/resources.hpp"
 #include "core/pe/structs.hpp"
 #include "core/pe/tables.hpp"
@@ -37,8 +38,6 @@ constexpr std::uint32_t scn_initialized_data = 0x00000040;
 constexpr std::uint32_t scn_execute = 0x20000000;
 constexpr std::uint32_t scn_read = 0x40000000;
 constexpr std::uint32_t scn_write = 0x80000000;
-constexpr std::uint16_t reloc_highlow = 3;
-constexpr std::uint16_t reloc_dir64 = 10;
 constexpr std::size_t trampoline_size = 5;
 constexpr std::uint64_t code_alignment = 16;
 constexpr std::size_t relocation_directory = static_cast<std::size_t>(pe::directory_type_t::relocations);
@@ -94,55 +93,6 @@ std::size_t file_offset_of(const pe::file_t& f, std::uint64_t rva, std::size_t l
     throw error_t("patch address is outside every section");
 }
 
-std::vector<std::pair<std::uint32_t, bool>> read_relocations(const image_t& image) {
-    std::vector<std::pair<std::uint32_t, bool>> out;
-    const pe::file_t& f = image.handle_headers();
-    const auto dir = pe::find_directory(f, pe::directory_type_t::relocations);
-    if (!dir)
-        return out;
-    const auto& file = image.handle_file();
-    const auto off = pe::rva_to_offset(f, dir->virtual_address);
-    if (!off || !utils::range_fits(*off, dir->size, file.size()))
-        throw error_t("relocation directory lies outside the file");
-
-    std::size_t pos = *off;
-    const std::size_t end = *off + dir->size;
-    while (pos + 8 <= end) {
-        const std::uint32_t page = utils::read_le32(file, pos);
-        const std::uint32_t block = utils::read_le32(file, pos + 4);
-        if (block < 8 || pos + block > end)
-            break;
-        for (std::size_t k = 8; k + 2 <= block; k += 2) {
-            const std::uint16_t entry = utils::read_le16(file, pos + k);
-            const auto type = static_cast<std::uint16_t>(entry >> 12);
-            const std::uint32_t site = page + (entry & 0xFFFu);
-            if (type == reloc_dir64)
-                out.emplace_back(site, true);
-            else if (type == reloc_highlow)
-                out.emplace_back(site, false);
-        }
-        pos += block;
-    }
-    return out;
-}
-
-std::vector<std::uint8_t> build_relocation_table(const std::map<std::uint32_t, bool>& sites) {
-    std::map<std::uint32_t, std::vector<std::uint16_t>> pages;
-    for (const auto& [site, wide] : sites) {
-        const auto type = static_cast<std::uint16_t>(wide ? reloc_dir64 : reloc_highlow);
-        pages[site & ~0xFFFu].push_back(static_cast<std::uint16_t>((type << 12) | (site & 0xFFFu)));
-    }
-    std::vector<std::uint8_t> out;
-    for (auto& [page, entries] : pages) {
-        if (entries.size() % 2 != 0)
-            entries.push_back(0);
-        append_le(out, page, 4);
-        append_le(out, 8 + 2 * entries.size(), 4);
-        for (std::uint16_t e : entries)
-            append_le(out, e, 2);
-    }
-    return out;
-}
 
 struct unwind_data_t {
     std::vector<std::uint8_t> bytes;
@@ -367,7 +317,7 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
 
     bool reloc_changed = !sites.empty();
     std::map<std::uint32_t, bool> kept;
-    for (const auto& [site, wide] : read_relocations(image)) {
+    for (const auto& [site, wide] : pe::read_relocations(image.handle_headers(), image.handle_file())) {
         const std::uint64_t width = wide ? 8 : 4;
         bool overwritten = false;
         for (const patch_t& t : trampolines)
@@ -381,7 +331,7 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
     }
     for (const auto& [site, wide] : sites)
         kept[site] = wide;
-    const std::vector<std::uint8_t> reloc_table = build_relocation_table(kept);
+    const std::vector<std::uint8_t> reloc_table = pe::build_relocation_table(kept);
 
     std::uint64_t reloc_rva = 0;
     std::uint64_t exception_rva = 0;

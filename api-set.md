@@ -352,6 +352,37 @@ section_t* handle_space() const noexcept;
 ```
 Returns the section set by `handle_set_space`, or `nullptr`.
 
+### `handle_grow_section`
+```cpp
+void handle_grow_section(section_t* section, std::uint64_t new_size);
+```
+Grows a section from the input file to `new_size` bytes of virtual data. The new bytes are zeros, and they go after the section's raw data, which grows to match the file alignment. Everything that comes after moves: later sections (by the change in their aligned start, and their raw pointers by the change in raw size), every table that holds an RVA or a file offset, the code that refers to a moved address, the jump tables, and the absolute addresses in the relocation table.
+
+The image is analysed again afterwards, so its functions, exports, imports and marker sites are at their new addresses. Sections, functions and addresses that were held before the call are no longer valid. Look them up again, or convert an old address with `handle_new_address`.
+
+Throws `error_t`, and leaves the image unchanged, when:
+- the section was added with `handle_add_section`, or the new size is not larger than the current one;
+- the image has any edit, such as a new or replaced function, an added section, a TLS callback, a resource change, a space, an added import or export, or a fix-up. Grow before you edit, then save;
+- the image has no base relocations, which the rebase needs for absolute addresses;
+- it has managed code, a delay import with absolute addresses, or an exception handler other than `__C_specific_handler`. Those cannot be rebased yet;
+- the relocation table would grow, or a short branch no longer reaches its target. Branch relaxation is not supported yet.
+
+Code is found by decoding every executable section in order, so code that is not in a function the library knows, such as a leaf function without a PDB, is still patched for its RIP-relative operands and branches. Its jump tables are not. Only the jump tables the analysis found are rebased.
+```cpp
+auto* text = image->handle_section(".text");
+image->handle_grow_section(text, text->handle_size() + 0x1000);
+auto* moved = image->handle_new_address(old_address);
+```
+
+### `handle_new_address`
+```cpp
+std::uint64_t handle_new_address(std::uint64_t address) const;
+```
+Returns where an address from before every grow so far is now. An address outside every section moves with the nearest section before it. A marker site whose bytes no longer lie in a function is dropped by a grow.
+```cpp
+auto now = image->handle_new_address(export_addr);
+```
+
 ### `handle_add_function`
 ```cpp
 function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);

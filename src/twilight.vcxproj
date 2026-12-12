@@ -70,6 +70,8 @@ exit /b 0</Command>
     <ClCompile Include="core\pe\tables.cpp" />
     <ClCompile Include="core\pe\validate.cpp" />
     <ClCompile Include="core\pe\writer.cpp" />
+    <ClCompile Include="core\pe\relocations.cpp" />
+    <ClCompile Include="core\rebase\grow.cpp" />
     <ClCompile Include="core\unwind\unwind_build.cpp" />
     <ClCompile Include="core\runtime\api.cpp" />
     <ClCompile Include="core\runtime\tls.cpp" />
@@ -148,6 +150,9 @@ exit /b 0</Command>
     <ClInclude Include="core\pe\tables.hpp" />
     <ClInclude Include="core\pe\validate.hpp" />
     <ClInclude Include="core\pe\writer.hpp" />
+    <ClInclude Include="core\pe\relocations.hpp" />
+    <ClInclude Include="core\rebase\grow.hpp" />
+    <ClInclude Include="core\model\switch_table.hpp" />
     <ClInclude Include="core\twilight.hpp" />
     <ClInclude Include="core\unwind\frame.hpp" />
     <ClInclude Include="core\runtime\api.hpp" />

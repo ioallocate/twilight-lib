@@ -26,6 +26,7 @@
 #include "core/pe/structs.hpp"
 #include "core/runtime/api_types.hpp"
 #include "core/runtime/feature.hpp"
+#include "core/rebase/grow.hpp"
 #include "core/runtime/feature_types.hpp"
 
 namespace twilight {
@@ -96,6 +97,17 @@ public:
     // address. Only input sections can grow, and only within handle_section_limit.
     std::uint64_t handle_extend_section(section_t* section, std::span<const std::uint8_t> bytes);
 
+    // Grows a section from the input file to `new_size` bytes of virtual data. The zeros go after its raw data,
+    // and everything that follows moves: later sections, every table and address that refers to them, the code
+    // that refers to them, and the jump tables. The image is then analysed again, so its functions, exports,
+    // imports and markers are at their new addresses. Only the image as loaded can grow: an image with edits
+    // throws error_t, and so does a section you added. Sections, functions and addresses handed out before the
+    // call are no longer valid; look them up again, or convert an address with handle_new_address.
+    void handle_grow_section(section_t* section, std::uint64_t new_size);
+    // The address an address from before the grows has now, after every grow so far. An address that is not in
+    // a section is moved with the nearest section before it.
+    std::uint64_t handle_new_address(std::uint64_t address) const;
+
     function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);
     void handle_add_fixup(fixup_type_t kind, std::uint64_t site, target_t target);
     feature_t handle_define_feature(std::string_view name, std::function<void(emitter_t*)> default_fn);
@@ -124,6 +136,8 @@ private:
     section_t* space_ = nullptr;
     std::map<std::size_t, std::uint64_t> end_overrides_;
     std::size_t section_index(const section_t* section) const;
+    bool has_pending_edits() const;
+    std::vector<rebase::address_move_t> address_moves_;
     std::vector<std::unique_ptr<section_t>> sections_;
     std::vector<std::unique_ptr<function_t>> functions_;
     std::vector<std::unique_ptr<import_t>> imports_;

@@ -53,6 +53,7 @@ thats it!.
 * Emitter with labels, branch relaxation and layout
 * New functions, whole-function replacement and TLS callbacks, written into a section you designate with `handle_set_space`. Save never creates a section.
 * Sections from the input file can be rewritten in place, and bytes can be inserted at their end, within the room the file leaves (`handle_section_limit`).
+* `handle_grow_section` grows a section from the input file, and rebases the tables, relocations, RIP-relative operands, branches and jump tables that move with it. It refuses what it cannot rebase yet: exception handlers other than `__C_specific_handler`, managed code, a growing relocation table, and short branches that no longer reach. `handle_new_address` maps addresses from before the grow.
 * Runtime feature slots and an API table through the import table
 * Liveness: dead registers, live flags and scratch registers
 * Unwind data for declared frames

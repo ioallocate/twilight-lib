@@ -58,6 +58,7 @@ void function_t::handle_mark_skipped(std::string reason) {
     for (auto& i : instructions_)
         retired_instructions_.push_back(std::move(i));
     instructions_.clear();
+    switch_tables_.clear();
     ++generation_;
     skipped_ = true;
     skip_reason_ = std::move(reason);

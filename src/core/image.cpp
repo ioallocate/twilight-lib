@@ -4,11 +4,13 @@
 #include <system_error>
 #include <utility>
 
+#include "core/disassembler.hpp"
 #include "core/emitter.hpp"
 #include "core/errors.hpp"
 #include "core/output.hpp"
 #include "core/pe/offsets.hpp"
 #include "core/pe/resources.hpp"
+#include "core/pe/tables.hpp"
 #include "utils/endian.hpp"
 #include "utils/bytes.hpp"
 #include "utils/file.hpp"
@@ -241,6 +243,62 @@ std::uint64_t image_t::handle_section_limit(const section_t* section) const {
             limit = std::min(limit, next - start);
     }
     return limit;
+}
+
+bool image_t::has_pending_edits() const {
+    if (sections_.size() != original_sections_ || space_ != nullptr || !end_overrides_.empty() ||
+        !tls_callbacks_.empty() || resources_changed_ || !fixups_.empty())
+        return true;
+    for (const feature_slot_t& slot : features_)
+        if (slot.routine != nullptr)
+            return true;
+    for (const auto& fn : functions_)
+        if (fn->handle_is_new() || fn->handle_is_modified())
+            return true;
+    // Imports and exports added by hand are not written to the file, so growing would drop them.
+    if (pe::read_imports(headers_, file_).size() != imports_.size())
+        return true;
+    return pe::read_exports(headers_, file_).size() != exports_.size();
+}
+
+void image_t::handle_grow_section(section_t* section, std::uint64_t new_size) {
+    const std::size_t index = section_index(section);
+    if (index >= original_sections_)
+        throw error_t("only a section from the input file can grow; a section you added has a fixed size");
+    if (has_pending_edits())
+        throw error_t("grow the sections before any other edit: save the image and load it again");
+
+    std::vector<switch_table_t> tables;
+    for (const function_t* fn : handle_functions())
+        tables.insert(tables.end(), fn->handle_switch_tables().begin(), fn->handle_switch_tables().end());
+    rebase::address_move_t move;
+    const std::vector<std::uint8_t> grown = rebase::grow_section(file_, headers_, index, new_size, tables, move);
+
+    // Everything is computed before the image is replaced, so a failure leaves it as it was.
+    std::unique_ptr<image_t> fresh = disassemble(std::span<const std::uint8_t>(grown));
+    const std::vector<marker_site_t> markers = marker_sites_;
+    std::vector<rebase::address_move_t> moves = address_moves_;
+    moves.push_back(std::move(move));
+    *this = std::move(*fresh);
+    address_moves_ = std::move(moves);
+
+    // A marker follows its bytes. A marker whose bytes no longer lie in a function is dropped.
+    for (const marker_site_t& m : markers) {
+        const std::uint64_t addr = handle_new_address(m.addr);
+        for (function_t* fn : handle_functions())
+            if (fn->handle_addr() <= addr && addr < fn->handle_addr() + fn->handle_size())
+                handle_add_marker_site(marker_site_t{m.name, fn, addr, m.size});
+    }
+}
+
+std::uint64_t image_t::handle_new_address(std::uint64_t address) const {
+    const std::uint64_t base = handle_image_base();
+    if (address < base)
+        return address;
+    std::uint64_t rva = address - base;
+    for (const rebase::address_move_t& move : address_moves_)
+        rva = rebase::map_rva(move, rva);
+    return base + rva;
 }
 
 std::uint64_t image_t::handle_extend_section(section_t* section, std::span<const std::uint8_t> bytes) {

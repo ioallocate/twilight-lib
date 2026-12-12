@@ -116,6 +116,7 @@ public:
 
     const std::map<std::uint64_t, decoded_t>& code() const noexcept { return code_; }
     const std::set<std::uint64_t>& leaders() const noexcept { return leaders_; }
+    const std::vector<switch_table_t>& tables() const noexcept { return tables_; }
 
 private:
     const image_t& image_;
@@ -125,6 +126,7 @@ private:
     std::set<std::uint64_t> leaders_;
     std::vector<std::uint64_t> code_journal_;
     std::vector<std::uint64_t> leader_journal_;
+    std::vector<switch_table_t> tables_;
 
     bool in_function(std::uint64_t addr) const noexcept { return addr >= begin_ && addr < end_; }
 
@@ -155,7 +157,8 @@ private:
 
     // Recovers the targets of a MSVC style switch: the entry is loaded from a table, added to a
     // base, and jumped to. The table is read while its entries stay inside this function.
-    std::optional<std::vector<std::uint64_t>> resolve_switch(const std::vector<std::uint64_t>& line) const {
+    std::optional<std::vector<std::uint64_t>> resolve_switch(const std::vector<std::uint64_t>& line,
+                                                             switch_table_t& info) const {
         const decoded_t& jump = code_.at(line.back());
         if (jump.info.operands.empty() || jump.info.operands[0].type != operand_type_t::reg)
             return std::nullopt;
@@ -244,32 +247,43 @@ private:
         }
         if (targets.empty())
             return std::nullopt;
+        info.table = table;
+        info.base = value_base;
+        info.entries = targets.size();
         return targets;
     }
 
     // Walks each table target. A target that conflicts with code already decoded ends the table,
     // and the table is dropped entirely when fewer than switch_min_entries targets are accepted.
     void follow_switch(const std::vector<std::uint64_t>& line, int depth) {
-        const std::optional<std::vector<std::uint64_t>> targets = resolve_switch(line);
+        switch_table_t info;
+        const std::optional<std::vector<std::uint64_t>> targets = resolve_switch(line, info);
         if (!targets)
             return;
         const std::size_t table_code = code_journal_.size();
         const std::size_t table_leaders = leader_journal_.size();
+        const std::size_t table_tables = tables_.size();
         std::size_t accepted = 0;
         for (std::uint64_t target : *targets) {
             const std::size_t code_mark = code_journal_.size();
             const std::size_t leader_mark = leader_journal_.size();
+            const std::size_t tables_mark = tables_.size();
             try {
                 run(target, depth + 1);
                 add_leader(target);
                 ++accepted;
             } catch (const error_t&) {
                 rollback(code_mark, leader_mark);
+                tables_.resize(tables_mark);
                 break;
             }
         }
-        if (accepted < switch_min_entries)
+        if (accepted < switch_min_entries) {
             rollback(table_code, table_leaders);
+            tables_.resize(table_tables);
+        } else {
+            tables_.push_back(info);
+        }
     }
 };
 
@@ -358,6 +372,8 @@ void analyse(const image_t& image, function_t& fn) {
             break;
         }
     }
+    for (const switch_table_t& t : walker.tables())
+        fn.handle_add_switch_table(t);
 }
 
 }

@@ -13,6 +13,7 @@
 #include "core/layout/item.hpp"
 #include "core/model/basic_block.hpp"
 #include "core/model/instruction.hpp"
+#include "core/model/switch_table.hpp"
 #include "core/unwind/frame.hpp"
 
 namespace twilight {
@@ -56,6 +57,9 @@ public:
 
     // A function whose code cannot be analysed is skipped: it keeps no blocks or instructions,
     // and the reason is recorded. The disassembler skips such a function and loads the rest.
+    // Jump tables that analysis found in this function's code. They are rebased when the image grows.
+    const std::vector<switch_table_t>& handle_switch_tables() const noexcept { return switch_tables_; }
+    void handle_add_switch_table(switch_table_t table) { switch_tables_.push_back(table); }
     bool handle_is_skipped() const noexcept { return skipped_; }
     std::string_view handle_skip_reason() const noexcept { return skip_reason_; }
     void handle_mark_skipped(std::string reason);
@@ -78,6 +82,7 @@ private:
     std::optional<frame_t> frame_;
     bool skipped_ = false;
     std::string skip_reason_;
+    std::vector<switch_table_t> switch_tables_;
     void check_editable() const;
     mutable liveness_cache_t liveness_;
     std::vector<std::unique_ptr<basic_block_t>> blocks_;
