@@ -41,11 +41,7 @@ constexpr std::uint16_t reloc_highlow = 3;
 constexpr std::uint16_t reloc_dir64 = 10;
 constexpr std::size_t trampoline_size = 5;
 constexpr std::uint64_t code_alignment = 16;
-constexpr std::size_t debug_entry_size = 28;
-constexpr std::size_t debug_pointer_offset = 24;
 constexpr std::size_t relocation_directory = static_cast<std::size_t>(pe::directory_type_t::relocations);
-constexpr std::size_t security_directory = static_cast<std::size_t>(pe::directory_type_t::security);
-constexpr std::size_t debug_directory = static_cast<std::size_t>(pe::directory_type_t::debug);
 constexpr std::size_t exception_directory = static_cast<std::size_t>(pe::directory_type_t::exception);
 constexpr std::size_t tls_directory = static_cast<std::size_t>(pe::directory_type_t::tls);
 constexpr std::size_t resource_directory = static_cast<std::size_t>(pe::directory_type_t::resources);
@@ -96,31 +92,6 @@ std::size_t file_offset_of(const pe::file_t& f, std::uint64_t rva, std::size_t l
         }
     }
     throw error_t("patch address is outside every section");
-}
-
-void grow_headers(std::vector<std::uint8_t>& out, pe::file_t& f, std::uint64_t delta) {
-    const auto at = static_cast<std::size_t>(f.optional.size_of_headers);
-    out.insert(out.begin() + static_cast<std::ptrdiff_t>(at), static_cast<std::size_t>(delta), 0);
-    for (pe::section_header_t& s : f.sections)
-        if (s.pointer_to_raw_data >= at)
-            s.pointer_to_raw_data = static_cast<std::uint32_t>(s.pointer_to_raw_data + delta);
-    if (f.file.pointer_to_symbol_table >= at)
-        f.file.pointer_to_symbol_table = static_cast<std::uint32_t>(f.file.pointer_to_symbol_table + delta);
-    f.optional.size_of_headers = static_cast<std::uint32_t>(f.optional.size_of_headers + delta);
-
-    pe::data_directory_t& security = f.directories[security_directory];
-    if (security.size != 0)
-        security.virtual_address = static_cast<std::uint32_t>(security.virtual_address + delta);
-
-    const pe::data_directory_t debug = f.directories[debug_directory];
-    if (debug.size != 0) {
-        const std::size_t start = file_offset_of(f, debug.virtual_address, debug.size);
-        for (std::size_t o = start; o + debug_entry_size <= start + debug.size; o += debug_entry_size) {
-            const std::uint32_t raw = utils::read_le32(out, o + debug_pointer_offset);
-            if (raw >= at)
-                utils::write_le(out, o + debug_pointer_offset, raw + delta, 4);
-        }
-    }
 }
 
 std::vector<std::pair<std::uint32_t, bool>> read_relocations(const image_t& image) {
@@ -282,27 +253,42 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
         if (fn->handle_is_new() || fn->handle_is_modified())
             placed.push_back(fn);
 
-    std::uint64_t next_rva = 0;
-    for (const section_t* s : sections)
-        next_rva = std::max(next_rva, s->handle_addr() - base + s->handle_size());
+    // The save creates no section. Everything it adds goes into the space the developer set, in this
+    // order: the TLS block, the resource tree, the placed code, then the relocation and unwind tables.
+    // Offsets are counted from the start of the space.
+    const section_t* space = image.handle_space();
+    const std::uint64_t space_rva = space != nullptr ? space->handle_addr() - base : 0;
+    std::uint64_t used = 0;
+    auto reserve = [&used](std::uint64_t size) {
+        const std::uint64_t at = used;
+        used = align_up(used + size, code_alignment);
+        return at;
+    };
+
     const std::vector<function_t*> tls_added = image.handle_tls_callbacks();
     const std::optional<tls_directory_t> old_tls =
         tls_added.empty() ? std::nullopt : read_tls_directory(f, image.handle_file());
-    std::uint64_t tls_rva = 0;
-    std::uint64_t code_rva = align_up(next_rva, section_alignment);
+    std::uint64_t tls_offset = 0;
     if (!tls_added.empty()) {
         const std::size_t count = (old_tls ? old_tls->callbacks.size() : 0) + tls_added.size();
-        tls_rva = code_rva;
-        code_rva = align_up(code_rva + tls_block_size(count), section_alignment);
+        tls_offset = reserve(tls_block_size(count));
     }
+    const std::uint64_t tls_rva = space_rva + tls_offset;
     const std::vector<resource_t>* resource_changes = image.handle_resource_changes();
-    std::uint64_t res_rva = 0;
+    std::uint64_t res_offset = 0;
     std::vector<std::uint8_t> res_bytes;
     if (resource_changes != nullptr && !resource_changes->empty()) {
-        res_rva = code_rva;
-        res_bytes = pe::write_resources(*resource_changes, static_cast<std::uint32_t>(res_rva));
-        code_rva = align_up(code_rva + res_bytes.size(), section_alignment);
+        res_offset = used;
+        res_bytes = pe::write_resources(*resource_changes, static_cast<std::uint32_t>(space_rva + res_offset));
+        reserve(res_bytes.size());
     }
+    const std::uint64_t res_rva = space_rva + res_offset;
+    const std::uint64_t code_offset = used;
+    const std::uint64_t code_rva = space_rva + code_offset;
+    const bool resources_added = resource_changes != nullptr && !resource_changes->empty();
+    if (space == nullptr && (!placed.empty() || !tls_added.empty() || resources_added || !image.handle_fixups().empty()))
+        throw error_t("saving adds code, tables or data, and no space is set for them. Add a section with "
+                      "handle_add_section and pass it to handle_set_space");
     std::unique_ptr<layout_t> lay;
     if (!placed.empty())
         lay = std::make_unique<layout_t>(placed, base + code_rva);
@@ -383,46 +369,67 @@ std::vector<std::uint8_t> build_output(const image_t& image) {
         kept[site] = wide;
     const std::vector<std::uint8_t> reloc_table = build_relocation_table(kept);
 
+    std::uint64_t reloc_rva = 0;
+    std::uint64_t exception_rva = 0;
+    std::size_t exception_size = 0;
+    std::vector<std::uint8_t> code_bytes;
+    const bool need_code = lay != nullptr || (reloc_changed && !reloc_table.empty());
+    if (need_code) {
+        code_bytes = lay ? lay->handle_bytes() : std::vector<std::uint8_t>{};
+        code_bytes.resize(static_cast<std::size_t>(align_up(code_bytes.size(), code_alignment)), 0xCC);
+        reloc_rva = code_rva + code_bytes.size();
+        if (reloc_changed)
+            code_bytes.insert(code_bytes.end(), reloc_table.begin(), reloc_table.end());
+        if (lay) {
+            while (code_bytes.size() % 4 != 0)
+                code_bytes.push_back(0);
+            const unwind_data_t unwind = build_unwind(image, *lay, placed, base, code_rva + code_bytes.size());
+            exception_rva = code_rva + code_bytes.size() + unwind.table_offset;
+            exception_size = unwind.table_size;
+            code_bytes.insert(code_bytes.end(), unwind.bytes.begin(), unwind.bytes.end());
+        }
+        reserve(code_bytes.size());
+    }
+
+    if (used > 0) {
+        if (space == nullptr)
+            throw error_t("saving adds " + std::to_string(used) +
+                          " bytes of code and tables, and no space is set for them. Add a section with "
+                          "handle_add_section and pass it to handle_set_space");
+        const std::string space_name(space->handle_name());
+        if (!has_flag(space->handle_flags(), section_flags_t::read))
+            throw error_t("the space '" + space_name + "' must be readable");
+        if (need_code && !has_flag(space->handle_flags(), section_flags_t::execute))
+            throw error_t("the space '" + space_name + "' must be executable, because functions are placed in it");
+        if (tls_block && !has_flag(space->handle_flags(), section_flags_t::write))
+            throw error_t("the space '" + space_name + "' must be writable, because the TLS block is placed in it");
+        if (used > space->handle_size())
+            throw error_t("the space '" + space_name + "' is " + std::to_string(space->handle_size()) +
+                          " bytes, but saving needs " + std::to_string(used) + " bytes");
+    }
+
     std::vector<new_section_t> added;
     for (std::size_t i = original; i < sections.size(); ++i) {
         const section_t* s = sections[i];
         const auto mem = s->handle_bytes();
-        added.push_back({std::string(s->handle_name()), characteristics_of(s->handle_flags()), s->handle_addr() - base,
-                         std::vector<std::uint8_t>(mem.begin(), mem.end())});
-    }
-
-    if (tls_block)
-        added.push_back({".twtls", scn_initialized_data | scn_read | scn_write, tls_rva, tls_block->bytes});
-    if (!res_bytes.empty())
-        added.push_back({".twrsrc", scn_initialized_data | scn_read, res_rva, res_bytes});
-
-    std::uint64_t reloc_rva = 0;
-    std::uint64_t exception_rva = 0;
-    std::size_t exception_size = 0;
-    const bool need_code = lay != nullptr || (reloc_changed && !reloc_table.empty());
-    if (need_code) {
-        std::vector<std::uint8_t> content = lay ? lay->handle_bytes() : std::vector<std::uint8_t>{};
-        content.resize(static_cast<std::size_t>(align_up(content.size(), code_alignment)), 0xCC);
-        reloc_rva = code_rva + content.size();
-        if (reloc_changed)
-            content.insert(content.end(), reloc_table.begin(), reloc_table.end());
-        if (lay) {
-            while (content.size() % 4 != 0)
-                content.push_back(0);
-            const unwind_data_t unwind = build_unwind(image, *lay, placed, base, code_rva + content.size());
-            exception_rva = code_rva + content.size() + unwind.table_offset;
-            exception_size = unwind.table_size;
-            content.insert(content.end(), unwind.bytes.begin(), unwind.bytes.end());
+        std::vector<std::uint8_t> content(mem.begin(), mem.end());
+        if (s == space) {
+            if (tls_block)
+                std::copy(tls_block->bytes.begin(), tls_block->bytes.end(),
+                          content.begin() + static_cast<std::ptrdiff_t>(tls_offset));
+            std::copy(res_bytes.begin(), res_bytes.end(), content.begin() + static_cast<std::ptrdiff_t>(res_offset));
+            std::copy(code_bytes.begin(), code_bytes.end(), content.begin() + static_cast<std::ptrdiff_t>(code_offset));
         }
-        added.push_back({".twl", scn_code | scn_execute | scn_read, code_rva, std::move(content)});
+        added.push_back({std::string(s->handle_name()), characteristics_of(s->handle_flags()), s->handle_addr() - base,
+                         std::move(content)});
     }
 
     const std::size_t table_bytes = f.nt_offset + 4 + pe::file_header_size + f.file.size_of_optional_header +
                                     (f.sections.size() + added.size()) * pe::section_header_size;
-    if (table_bytes > f.optional.size_of_headers) {
-        const std::uint64_t delta = align_up(table_bytes - f.optional.size_of_headers, file_alignment);
-        grow_headers(out, f, delta);
-    }
+    if (table_bytes > f.optional.size_of_headers)
+        throw error_t("the section table needs " + std::to_string(table_bytes) + " bytes of headers, but the file has " +
+                      std::to_string(f.optional.size_of_headers) +
+                      ". Saving would have to move the file's data, so it is refused. Add fewer sections.");
 
     for (new_section_t& ns : added) {
         const std::uint64_t ptr = align_up(out.size(), file_alignment);

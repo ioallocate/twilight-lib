@@ -202,6 +202,23 @@ const std::vector<resource_t>* image_t::handle_resource_changes() const noexcept
     return resources_changed_ ? &*resources_ : nullptr;
 }
 
+void image_t::handle_set_space(section_t* space) {
+    if (space == nullptr) {
+        space_ = nullptr;
+        return;
+    }
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        if (sections_[i].get() != space)
+            continue;
+        if (i < original_sections_)
+            throw error_t("the space must be a section added with handle_add_section, and '" +
+                          std::string(space->handle_name()) + "' comes from the file");
+        space_ = space;
+        return;
+    }
+    throw error_t("the space is not a section of this image");
+}
+
 section_t* image_t::handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes,
                                        section_flags_t flags) {
     if (name.empty() || name.size() > 8)

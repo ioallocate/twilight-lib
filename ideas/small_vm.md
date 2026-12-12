@@ -127,6 +127,9 @@ if (fn == nullptr) {
 }
 const auto code = encode(lift(fn));
 twilight::section_t* bytecode = image->handle_add_section(".vm", code, twilight::section_flags_t::read);
+twilight::section_t* space = image->handle_add_section(".vmcode", std::vector<std::uint8_t>(4096, 0),
+    twilight::section_flags_t::read | twilight::section_flags_t::write | twilight::section_flags_t::execute);
+image->handle_set_space(space);   // save writes the interpreter and the stub here; it fails if 4096 is too small
 twilight::function_t* interp = image->handle_add_function("vm_interp", [](twilight::emitter_t* e) { emit_interp(e); });
 fn->handle_set_frame(frame);
 fn->handle_replace_body([&](twilight::emitter_t* e) { emit_stub(e, interp, bytecode); });

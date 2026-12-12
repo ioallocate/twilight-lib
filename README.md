@@ -51,11 +51,11 @@ thats it!.
 * Function discovery from `.pdata`, decoding and basic blocks
 * Instruction handles with generation checks
 * Emitter with labels, branch relaxation and layout
-* New sections and functions, whole-function replacement, TLS callbacks
+* New functions, whole-function replacement and TLS callbacks, written into a section you designate with `handle_set_space`. Save never creates a section.
 * Runtime feature slots and an API table through the import table
 * Liveness: dead registers, live flags and scratch registers
 * Unwind data for declared frames
-* Resources: read, set, find and remove, written as a new section on save
+* Resources: read, set, find and remove, written into the space on save
 * Byte-pattern markers
 * Hashes: CRC32, FNV-1a and BLAKE3
 * Native runner for emitted code

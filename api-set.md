@@ -298,18 +298,35 @@ const auto bytes = image->handle_readable(fn->handle_addr());
 ```cpp
 section_t* handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes, section_flags_t flags);
 ```
-Adds a section at the next section-aligned address after the existing sections. The name must be 1 to 8 characters. The bytes are copied, and the section is written when the image is saved.
+Adds a section at the next section-aligned address after the existing sections. The name must be 1 to 8 characters. The bytes are copied, and the section is written when the image is saved. Only you add sections: save never creates one.
 ```cpp
 const std::vector<std::uint8_t> data(64, 0);
 auto* s = image->handle_add_section(".data2", data,
     twilight::section_flags_t::read | twilight::section_flags_t::write);
 ```
 
+### `handle_set_space`
+```cpp
+void handle_set_space(section_t* space);
+```
+Sets the section that save writes into. Save puts everything it adds into this section, from its start, in this order: the TLS block, the resource tree, the bodies of new and replaced functions, then the relocation and unwind tables. The section must have been added with `handle_add_section`, and it must be readable, plus executable if functions go in it, and writable if there is a TLS callback. Its size is yours to choose. Save throws `error_t` and writes nothing if the space is missing or too small. The message gives the size needed. Pass `nullptr` to clear it.
+```cpp
+auto* space = image->handle_add_section(".hspace", std::vector<std::uint8_t>(4096, 0),
+    twilight::section_flags_t::read | twilight::section_flags_t::write | twilight::section_flags_t::execute);
+image->handle_set_space(space);
+```
+
+### `handle_space`
+```cpp
+section_t* handle_space() const noexcept;
+```
+Returns the section set by `handle_set_space`, or `nullptr`.
+
 ### `handle_add_function`
 ```cpp
 function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);
 ```
-Adds a new function. The `emit` callback writes its body right away. The function is placed in the output when the image is saved. Throws if `emit` throws; the function is then removed.
+Adds a new function. The `emit` callback writes its body right away. The body is placed in the space at save, so set one with `handle_set_space` first. Throws if `emit` throws; the function is then removed.
 ```cpp
 auto* f = image->handle_add_function("interp", [](twilight::emitter_t* e) { e->handle_ret(); });
 ```
@@ -364,7 +381,7 @@ auto* routine = image->handle_feature_routine(twilight::feature_t::terminate);
 ```cpp
 void handle_add_tls_callback(const std::function<void(emitter_t*)>& emit);
 ```
-Adds a TLS callback. The callback body is written by `emit`, and the TLS directory is written at save. The callbacks run before the entry point.
+Adds a TLS callback. The callback body is written by `emit`. At save, the callback and the TLS block are written into the space set with `handle_set_space`, and the TLS directory points at them. The callbacks run before the entry point.
 ```cpp
 image->handle_add_tls_callback([](twilight::emitter_t* e) { e->handle_ret(); });
 ```
@@ -401,6 +418,12 @@ const auto out = image->handle_to_bytes();
 void handle_save(const std::filesystem::path& path) const;
 ```
 Builds the output and writes it to `path`. The bytes go to a temporary file `path.twilight-tmp` first, which is then renamed over `path`, so a failed save leaves the target unchanged. Throws `io_error_t` on write or rename failure, and `guard_error_t` for Control Flow Guard images.
+
+Save creates no section. Everything it adds goes into the space set with `handle_set_space`. It throws `error_t`, and writes nothing, when:
+- the save needs space and none is set (the message says how many bytes are needed);
+- the space is too small for what the save adds (the message gives the size needed);
+- the space lacks a flag the save needs (readable, executable for functions, or writable for a TLS callback);
+- the section table has no room for the sections you added, because the file's headers would have to move.
 ```cpp
 image->handle_save(std::filesystem::path("target_out.exe"));
 ```
@@ -541,7 +564,7 @@ if (const auto* r = image->handle_find_resource(twilight::resource_type_t::manif
 void handle_set_resource(const resource_id_t& type, const resource_id_t& name, std::span<const std::uint8_t> data,
                          std::uint16_t language = 0, std::uint32_t code_page = 0);
 ```
-Sets the resource with the given type, name and language. An existing resource with the same three is replaced, and otherwise a new one is added. The data is copied. When the image is saved, the whole resource tree is written to a new `.twrsrc` section, and the resource directory is pointed at it. The original `.rsrc` bytes stay in the file, unused.
+Sets the resource with the given type, name and language. An existing resource with the same three is replaced, and otherwise a new one is added. The data is copied. When the image is saved, the whole resource tree is written into the space set with `handle_set_space`, and the resource directory is pointed at it. No section is created. The original `.rsrc` bytes stay in the file, unused.
 ```cpp
 const std::vector<std::uint8_t> config = {1, 2, 3};
 image->handle_set_resource(twilight::resource_type_t::raw_data, L"CONFIG", config);
@@ -724,7 +747,7 @@ twilight::analysis::ensure_liveness(*fn);
 ```cpp
 bool handle_is_new() const noexcept;
 ```
-Returns true for a function added with `handle_add_function`. New functions are placed in the output, and they get no trampoline.
+Returns true for a function added with `handle_add_function`. New functions are placed in the space at save, and they get no trampoline.
 ```cpp
 if (fn->handle_is_new()) { /* added by the protector */ }
 ```
@@ -805,7 +828,7 @@ auto* bb = fn->handle_new_block([](twilight::emitter_t* e) { e->handle_nop(); })
 ```cpp
 void handle_replace_body(const std::function<void(emitter_t*)>& emit);
 ```
-Replaces the whole body of the function with the code `emit` writes. The old blocks are retired, the generation changes, and the function is marked modified. At save, the original entry is redirected to the new body with a 5-byte jump, so the function must be at least 5 bytes long. Throws `error_t` if the function is skipped (`handle_is_skipped`).
+Replaces the whole body of the function with the code `emit` writes. The old blocks are retired, the generation changes, and the function is marked modified. At save, the new body is written into the space set with `handle_set_space`, and the original entry is redirected to it with a 5-byte jump, so the function must be at least 5 bytes long. Throws `error_t` if the function is skipped (`handle_is_skipped`).
 ```cpp
 fn->handle_replace_body([](twilight::emitter_t* e) {
     e->handle_mov(twilight::operand_t(twilight::reg_t::rax), twilight::operand_t(std::int64_t(42)));

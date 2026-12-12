@@ -77,6 +77,13 @@ public:
     const std::vector<resource_t>* handle_resource_changes() const noexcept;
 
     section_t* handle_add_section(std::string_view name, std::span<const std::uint8_t> bytes, section_flags_t flags);
+
+    // The section the save writes into: the bodies of new and replaced functions, the TLS block, the
+    // resource tree, and the relocation and unwind tables. It must be a section added with
+    // handle_add_section. Save never creates a section of its own. nullptr clears it.
+    void handle_set_space(section_t* space);
+    section_t* handle_space() const noexcept { return space_; }
+
     function_t* handle_add_function(std::string_view name, const std::function<void(emitter_t*)>& emit);
     void handle_add_fixup(fixup_type_t kind, std::uint64_t site, target_t target);
     feature_t handle_define_feature(std::string_view name, std::function<void(emitter_t*)> default_fn);
@@ -102,6 +109,7 @@ private:
     pe::file_t headers_;
     std::vector<std::uint8_t> file_;
     std::size_t original_sections_ = 0;
+    section_t* space_ = nullptr;
     std::vector<std::unique_ptr<section_t>> sections_;
     std::vector<std::unique_ptr<function_t>> functions_;
     std::vector<std::unique_ptr<import_t>> imports_;
